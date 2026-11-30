@@ -86,7 +86,8 @@ def band(ax, sub: pd.DataFrame, x: str, y: str, **kw) -> None:
 
 def errbar(ax, t: pd.DataFrame, x: str, y: str, **kw) -> None:
     t = t.sort_values(x)
-    ax.errorbar(t[x], t[y], yerr=[t[y] - t[f"{y}_lo"], t[f"{y}_hi"] - t[y]], capsize=3, marker="o", **kw)
+    yerr = np.clip([t[y] - t[f"{y}_lo"], t[f"{y}_hi"] - t[y]], 0, None)   # rounding when all seeds agree
+    ax.errorbar(t[x], t[y], yerr=yerr, capsize=3, marker="o", **kw)
 
 
 def grid_axes(nr: int, nc: int, w: float = 4.0, h: float = 3.0):
