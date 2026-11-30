@@ -1,0 +1,8 @@
+# CNN4: rollout segment length H at N = 50k, P ~ 100k (reuses the pilot's cached models: same seeds / N / P).
+# Fixed: synthetic transitions and PPO iterations per update (rollouts per update = 4000 / H: restarts are logged).
+base: configs/sokoban_wm/base.yaml
+results_dir: results/runs
+n_seeds: 3
+set: {N: 50000, P: 100000}
+grid:
+  H: [5, 10, 20, 50]

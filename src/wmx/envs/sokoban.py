@@ -139,3 +139,58 @@ class SokobanEnv:
         self.board, r, term = step_board(self.board, int(a))
         self.steps, self.t = self.steps + 1, self.t + 1
         return self.board, r, term, term or self.t >= self.length
+
+
+# ------------------------------------------------------------------ grid view (neural world models, docs/RESEARCH_DECISIONS.md)
+# A board as an int grid (size, size) of indices into CHARS: 0 wall, 1 floor, 2 goal, 3 box, 4 box on goal,
+# 5 player, 6 player on goal. Lossless both ways for valid boards; any grid of indices decodes to some string, so
+# a world model's prediction is always representable (validity is checked, never repaired).
+WALL, FLOOR, GOAL, BOX, BOX_GOAL, PLAYER, PLAYER_GOAL = range(7)
+
+
+def to_grid(board: str) -> np.ndarray:
+    return np.array([[CHARS.index(c) for c in row] for row in board.split("\n")], dtype=np.int64)
+
+
+def from_grid(g: np.ndarray) -> str:
+    return "\n".join("".join(CHARS[int(v)] for v in row) for row in g)
+
+
+def known_reward(x: torch.Tensor, x2: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The env's reward and termination as functions of (board, next board) grids (..., S, S), shared by the true env
+    and every world model (isolates transition-model error). Equal to step_board on valid boards:
+    r = -0.1 + (#boxes on goals in x2 - in x) + 10 solved(x2), solved = no box off a goal and >= 1 box on a goal.
+    Predeclared convention for invalid predicted boards: the same formula on the predicted cells, unrepaired."""
+    bog = lambda g: (g == BOX_GOAL).flatten(-2).sum(-1).float()
+    solved = ((x2 == BOX).flatten(-2).sum(-1) == 0) & (bog(x2) > 0)
+    return -0.1 + bog(x2) - bog(x) + 10.0 * solved.float(), solved
+
+
+def board_checks(x: torch.Tensor, a: torch.Tensor, x2: torch.Tensor, level: torch.Tensor, n_boxes: int) -> dict:
+    """Invalid-state diagnostics of predicted next boards x2 (B, S, S) given the board x, action a (B,) and the
+    episode's start level (B, S, S) (static walls and goals). Booleans (B,) per check; `invalid` = any of the first
+    six structural ones. Nothing is repaired."""
+    walls, goals = level == WALL, (level == GOAL) | (level == BOX_GOAL) | (level == PLAYER_GOAL)
+    box = lambda g: (g == BOX) | (g == BOX_GOAL)
+    agent = lambda g: (g == PLAYER) | (g == PLAYER_GOAL)
+    flat = lambda m: m.flatten(-2).sum(-1)
+    g2 = (x2 == GOAL) | (x2 == BOX_GOAL) | (x2 == PLAYER_GOAL)
+    out = dict(missing_agent=flat(agent(x2)) == 0, duplicate_agent=flat(agent(x2)) > 1,
+               box_count=flat(box(x2)) != n_boxes, box_on_wall=flat(box(x2) & walls) > 0,
+               wall_changed=flat((x2 == WALL) != walls) > 0, goal_changed=flat(g2 != goals) > 0)
+    out["invalid"] = torch.stack(list(out.values())).any(0)
+    moved_from, moved_to = flat(box(x) & ~box(x2)), flat(box(x2) & ~box(x))
+    d = torch.as_tensor(MOVES, device=x.device)[a]                           # (B, 2) push direction
+    shift = lambda m, k: torch.roll(m, shifts=(int(k[0]), int(k[1])), dims=(-2, -1))
+    pushed_ok = torch.stack([(shift(box(x[b]) & ~box(x2[b]), d[b]) == (box(x2[b]) & ~box(x[b]))).all()
+                             for b in range(len(x))]) if len(x) else torch.zeros(0, dtype=torch.bool)
+    out["invalid_box_move"] = ((moved_from > 1) | (moved_to > 1) | (moved_from != moved_to)
+                               | ((moved_from == 1) & ~pushed_ok))
+    corner = torch.zeros_like(walls)
+    for (u, v) in (((-1, 0), (0, -1)), ((-1, 0), (0, 1)), ((1, 0), (0, -1)), ((1, 0), (0, 1))):
+        corner |= shift(walls, (-u[0], -u[1])) & shift(walls, (-v[0], -v[1]))
+    dead = box(x) & ~goals & corner                                         # simple corner deadlock: unmovable box
+    out["deadlock_box_moved"] = flat(dead & ~box(x2)) > 0
+    _, solved = known_reward(x, x2)
+    out["solved_pred"] = solved
+    return out

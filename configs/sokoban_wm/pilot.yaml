@@ -1,0 +1,8 @@
+# CNN2: 3 x 3 data-capacity pilot, 3 seeds (27 models, 27 PPO runs). Exploratory: no validated scaling law from it.
+# Run order is seed-major with P innermost; nested data per seed; models cached for CNN4/CNN5 reuse.
+base: configs/sokoban_wm/base.yaml
+results_dir: results/runs
+n_seeds: 3
+grid:
+  N: [10000, 50000, 100000]
+  P: [10000, 100000, 1000000]

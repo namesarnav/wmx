@@ -1,0 +1,7 @@
+# Transformer data scaling at P ~ 100k, 3 seeds (9 configurations); pairs with the CNN pilot's P ~ 100k column.
+base: configs/sokoban_wm/base.yaml
+results_dir: results/runs
+n_seeds: 3
+set: {arch: transformer, wm_lr: 3.0e-4}
+grid:
+  N: [10000, 50000, 100000]

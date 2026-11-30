@@ -416,10 +416,133 @@ class TabularConfig:
         })
 
 
+@dataclass(frozen=True)
+class SokobanWMConfig:
+    """Presentation Setting B: Sokoban with a CNN or Transformer world model trained from scratch, PPO only inside the
+    frozen model (src/wmx/train/sokoban_wm.py; docs/RESEARCH_DECISIONS.md 'Sokoban')."""
+    task: str                     # "sokoban_wm"
+    exp: str
+    seed: int                     # replicate: spawns data / model / opt seeds (nested data across N per seed)
+    held_out: bool
+    device: str
+    # env and data
+    size: int                     # board side incl. walls
+    n_boxes: int
+    reverse_steps: int            # level generator difficulty
+    episode_length: int           # T_eval: evaluation and data episode time limit
+    data_eps: float               # behaviour: BFS-optimal action, uniform random w.p. data_eps (fixed for every N)
+    N: int                        # training transitions: the first N of one stream of N_max (nested)
+    N_max: int                    # stream length cached per data seed (>= every N of the sweep)
+    val_N: int                    # independent validation transitions (separate level / episode stream)
+    data_cache_dir: str
+    # world model
+    arch: str                     # cnn | transformer
+    P: int                        # target trainable parameter count (width solved at fixed depth; exact count logged)
+    depth: int
+    heads: int                    # transformer attention heads
+    wm_steps: int                 # primary training-budget convention: fixed gradient steps for every N and P
+    wm_batch: int
+    wm_lr: float
+    model_cache_dir: str
+    decode: str                   # argmax | sample
+    reward_model: str             # known (env reward/termination on predicted boards) | learned (model heads)
+    invalid: str                  # continue | terminate: predeclared handling of invalid predicted boards in imagination
+    # reference policy (fixed across N, P, arch: behaviour cloning on the first pi0_N transitions of the stream)
+    pi0_N: int
+    pi0_eps: float                # pi0 = (1 - eps) BC + eps uniform (a smoothed policy, reported as such)
+    hidden: int
+    bc_steps: int
+    bc_lr: float
+    # PPO in the frozen model
+    H: int                        # imagination rollout segment length (branched from dataset boards)
+    transitions_per_update: int   # synthetic transitions per PPO iteration (fixed across H: rollouts = this / H)
+    updates: int
+    every: int                    # checkpoint interval (PPO iterations)
+    lr: float
+    clip: float
+    epochs: int
+    minibatch: int
+    gamma: float                  # PPO training discount (evaluation returns are undiscounted episode sums)
+    lam: float
+    ent_coef: float
+    vf_coef: float
+    max_grad_norm: float
+    # evaluation
+    n_eval: int                   # evaluation start levels (fixed by eval_seed, the same for every run)
+    eval_seed: int
+
+    def __post_init__(self) -> None:
+        _check({
+            "task must be 'sokoban_wm'": self.task == "sokoban_wm",
+            "arch in cnn/transformer": self.arch in ("cnn", "transformer"),
+            "decode in argmax/sample, reward_model known/learned, invalid continue/terminate":
+                self.decode in ("argmax", "sample") and self.reward_model in ("known", "learned")
+                and self.invalid in ("continue", "terminate"),
+            "N <= N_max, pi0_N <= N_max": self.N <= self.N_max and self.pi0_N <= self.N_max,
+            "transitions_per_update divisible by H": self.transitions_per_update % self.H == 0,
+            "0 <= data_eps <= 1, 0 < pi0_eps < 1, 0 < gamma <= 1": 0 <= self.data_eps <= 1 and 0 < self.pi0_eps < 1
+            and 0 < self.gamma <= 1,
+            "positive sizes": min(self.size, self.n_boxes, self.N, self.val_N, self.P, self.depth, self.H, self.updates,
+                                  self.every, self.n_eval, self.wm_steps, self.minibatch) > 0,
+        })
+
+
+@dataclass(frozen=True)
+class PendulumWMConfig:
+    """Presentation Setting C pilot: Pendulum, probabilistic MLP ensemble, SAC only on synthetic transitions
+    (src/wmx/train/pendulum_wm.py; docs/RESEARCH_DECISIONS.md 'Pendulum')."""
+    task: str                     # "pendulum_wm"
+    exp: str
+    seed: int
+    held_out: bool
+    device: str
+    env_id: str                   # Pendulum-v1
+    episode_length: int           # T_eval (and data episode length)
+    behavior: str                 # uniform (fixed for every N)
+    N: int
+    N_max: int
+    val_N: int
+    data_cache_dir: str
+    P: int                        # target parameters PER MEMBER (exact count logged); ensemble size fixed
+    members: int
+    layers: int
+    wm_steps: int
+    wm_batch: int
+    wm_lr: float
+    model_cache_dir: str
+    reward_model: str             # known (Pendulum's reward function of (s, a)) | learned (ensemble reward output)
+    pi0_N: int
+    hidden: int
+    bc_steps: int
+    bc_lr: float
+    H: int                        # synthetic rollout length (branched from dataset states)
+    rollouts_per_iter: int
+    iters: int
+    updates_per_iter: int
+    buffer: int                   # synthetic replay capacity (model transitions only)
+    batch: int
+    lr: float
+    gamma: float
+    tau: float
+    alpha: float | None           # None = automatic temperature; a float = fixed
+    every: int
+    n_eval: int
+    eval_seed: int
+
+    def __post_init__(self) -> None:
+        _check({"task must be 'pendulum_wm'": self.task == "pendulum_wm",
+                "behavior uniform, reward_model known/learned": self.behavior == "uniform"
+                and self.reward_model in ("known", "learned"),
+                "N, pi0_N <= N_max": self.N <= self.N_max and self.pi0_N <= self.N_max,
+                "positive sizes": min(self.N, self.P, self.members, self.layers, self.H, self.iters, self.every,
+                                      self.n_eval) > 0})
+
+
 Config = (FrozenLakeConfig | CrafterConfig | VectorConfig | SACConfig | PPOConfig | IQLConfig | SokobanConfig
-          | TabularConfig)
+          | TabularConfig | SokobanWMConfig | PendulumWMConfig)
 CONFIGS = {"frozenlake": FrozenLakeConfig, "crafter": CrafterConfig, "vector": VectorConfig, "sac": SACConfig,
-           "ppo": PPOConfig, "iql": IQLConfig, "sokoban": SokobanConfig, "tabular": TabularConfig}
+           "ppo": PPOConfig, "iql": IQLConfig, "sokoban": SokobanConfig, "tabular": TabularConfig,
+           "sokoban_wm": SokobanWMConfig, "pendulum_wm": PendulumWMConfig}
 
 
 def make_config(d: dict) -> Config:

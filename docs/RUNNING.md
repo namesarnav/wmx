@@ -201,3 +201,10 @@ scripts/run/frozenlake.sh audit       # again: now scores the held-out predictio
 | `heldout_predictions.csv` | predictions from the inspected N, scored on the untouched runs only |
 | `verify_kl.csv` | reproduction error, d vs Monte Carlo trajectory KL (z-scores), best-of-K selection TV |
 | `fig1`–`fig4` (`.png` + `.json`) | observed metrics vs N, mean curves, within-dataset horizon ρ, held-out predicted vs observed |
+
+## 12. Dec 10 presentation suite
+
+Runbook: `docs/PRESENTATION_RUNBOOK.md`. Manifest and presets: `configs/presentation/manifest.yaml` (tiers debug,
+core, extended, full); `scripts/run/presentation.sh tier TIER` runs a tier and continues past failures;
+`scripts/run/presentation.sh status` shows progress. Decisions: `docs/RESEARCH_DECISIONS.md`; figures:
+`docs/PRESENTATION_FIGURE_INDEX.md`; what is built vs. the master prompt: `docs/IMPLEMENTATION_STATUS.md`.

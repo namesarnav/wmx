@@ -3,7 +3,8 @@
 # `python scripts/presentation.py plan TIER` prints the commands of a tier in dependency order.
 # `scripts/run/presentation.sh tier TIER` runs a tier; one failed experiment never stops the others.
 # Tiers are cumulative: core includes nothing of debug; extended adds to core; full adds to extended.
-# implemented: false = code not written yet (listed so the plan is complete; the runner skips it with a note).
+# implemented: false would mark an experiment whose code is not written yet (none at present; the runner skips such
+# entries with a note). Analysis-only steps (cnn3, cnn5_errors, figures) never train.
 tiers:
   debug: [fl_oracle_debug, m1_debug, m2_debug, m4_debug, cnn_debug, tf_debug, pendulum_debug]
   core: [fl_audit, fl_verify, fl_oracle, fl_heldout, m1, m2, m4, m4_heldout_scale, cnn1_screen, cnn2, cnn3, figures]
@@ -101,85 +102,83 @@ experiments:
     priority: 0
     resources: gpu
     depends: []
-    implemented: false
+    sweeps: [configs/sokoban_wm/debug.yaml]
     commands: [scripts/run/sokoban_cnn.sh debug]
-    outputs: [results/runs/sokoban_cnn/debug]
+    outputs: [results/runs/sokoban_wm/debug]
   cnn1_screen:
     priority: 4
     resources: gpu
     depends: [cnn_debug]
-    implemented: false
+    sweeps: [configs/sokoban_wm/screen.yaml]
     commands: [scripts/run/sokoban_cnn.sh screen]
-    outputs: [results/runs/sokoban_cnn/screen]
+    outputs: [results/runs/sokoban_wm/screen]
   cnn2:
     priority: 5
     resources: gpu
     depends: [cnn1_screen]          # size the grid from the measured screening runtime
-    implemented: false
+    sweeps: [configs/sokoban_wm/pilot.yaml]
     commands: [scripts/run/sokoban_cnn.sh pilot]
-    outputs: [results/runs/sokoban_cnn/pilot]
+    outputs: [results/runs/sokoban_wm/pilot]
   cnn3:
     priority: 5
     resources: cpu
     depends: [cnn2]                 # reuses cnn2 checkpoints: no new training
-    implemented: false
     commands: [scripts/run/sokoban_cnn.sh analyze]
-    outputs: [results/analysis/presentation/cnn/cells.csv]
+    outputs: [results/analysis/presentation/sokoban/cells.csv]
   cnn4_horizon:
     priority: 6
     resources: gpu
     depends: [cnn2]                 # reuses the frozen N=50k, P~100k models
-    implemented: false
+    sweeps: [configs/sokoban_wm/horizon.yaml]
     commands: [scripts/run/sokoban_cnn.sh horizon]
-    outputs: [results/runs/sokoban_cnn/horizon]
+    outputs: [results/runs/sokoban_wm/horizon]
   cnn5_errors:
     priority: 6
     resources: gpu
     depends: [cnn2]
-    implemented: false
     commands: [scripts/run/sokoban_cnn.sh errors]
-    outputs: [results/analysis/presentation/cnn/errors.csv]
+    outputs: [results/analysis/presentation/sokoban/errors.csv]
   cnn_heldout_N:
     priority: 7
     resources: gpu
     depends: [cnn3]                 # only after the pilot analysis is frozen
-    implemented: false
+    sweeps: [configs/sokoban_wm/heldout.yaml]
     commands: [scripts/run/sokoban_cnn.sh heldout]
-    outputs: [results/runs/sokoban_cnn/heldout]
+    outputs: [results/runs/sokoban_wm/heldout]
   tf_debug:
     priority: 0
     resources: gpu
     depends: []
-    implemented: false
+    sweeps: [configs/sokoban_wm/tf_debug.yaml]
     commands: [scripts/run/sokoban_cnn.sh tf_debug]
-    outputs: [results/runs/sokoban_cnn/tf_debug]
+    outputs: [results/runs/sokoban_wm/tf_debug]
   tf_screen:
     priority: 6
     resources: gpu
     depends: [tf_debug, cnn2]       # same datasets as the CNN
-    implemented: false
+    sweeps: [configs/sokoban_wm/tf_screen.yaml]
     commands: [scripts/run/sokoban_cnn.sh tf_screen]
-    outputs: [results/runs/sokoban_cnn/tf_screen]
+    outputs: [results/runs/sokoban_wm/tf_screen]
   tf_pilot:
     priority: 7
     resources: gpu
     depends: [tf_screen]
-    implemented: false
+    sweeps: [configs/sokoban_wm/tf_pilot.yaml]
     commands: [scripts/run/sokoban_cnn.sh tf_pilot]
-    outputs: [results/runs/sokoban_cnn/tf_pilot]
+    outputs: [results/runs/sokoban_wm/tf_pilot]
   pendulum_debug:
     priority: 0
     resources: gpu
     depends: []
-    implemented: false
+    sweeps: [configs/pendulum/debug.yaml]
     commands: [scripts/run/pendulum.sh debug]
     outputs: [results/runs/pendulum/debug]
   pendulum:
     priority: 8
     resources: gpu
     depends: [pendulum_debug]
-    implemented: false
-    commands: [scripts/run/pendulum.sh pilot]
+    sweeps: [configs/pendulum/pilot.yaml]
+    commands: [scripts/run/pendulum.sh pilot, scripts/run/pendulum.sh analyze]
     outputs: [results/runs/pendulum/pilot]
 
   # ---------------------------------------------------------------- Phase 6-7: statistics and figures
@@ -187,6 +186,5 @@ experiments:
     priority: 9
     resources: cpu
     depends: []                     # uses whatever finished; missing experiments are drawn as "missing"
-    implemented: false
     commands: [scripts/run/presentation.sh figures]
     outputs: [results/analysis/presentation/figures]

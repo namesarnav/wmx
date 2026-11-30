@@ -33,7 +33,9 @@ class SAC:
     log pi(a) = log N(u) - sum log(1 - tanh(u)^2), a = tanh(u)."""
 
     def __init__(self, obs_dim: int, act_dim: int, hidden: int, lr: float, gamma: float, tau: float,
-                 device: torch.device):
+                 device: torch.device, alpha: float | None = None):
+        """alpha: None = automatic temperature (target entropy -A); a float = fixed, explicitly configured."""
+        self.fixed_alpha = alpha
         self.actor_args = (obs_dim, hidden, act_dim, math.exp(-5), math.exp(2))
         self.actor = GaussianActor(*self.actor_args).to(device)
         self.q = nn.ModuleList(mlp(obs_dim + act_dim, hidden, 1, 2) for _ in range(2)).to(device)
@@ -53,8 +55,8 @@ class SAC:
     def qv(qs: nn.ModuleList, s: torch.Tensor, a: torch.Tensor) -> torch.Tensor:
         return torch.stack([q(torch.cat([s, a], -1))[..., 0] for q in qs])  # (2, B)
 
-    def update(self, s, a, r, s2, term) -> None:
-        alpha = self.log_alpha.exp().detach()
+    def update(self, s, a, r, s2, term) -> dict:
+        alpha = self.log_alpha.exp().detach() if self.fixed_alpha is None else torch.tensor(self.fixed_alpha)
         with torch.no_grad():
             a2, lp2 = self.sample(s2)
             y = r + self.gamma * (1 - term) * (self.qv(self.q_targ, s2, a2).min(0).values - alpha * lp2)
@@ -67,11 +69,13 @@ class SAC:
         self.opt_pi.zero_grad()
         pi_loss.backward()
         self.opt_pi.step()
-        alpha_loss = -(self.log_alpha * (lp.detach() + self.target_ent)).mean()
-        self.opt_alpha.zero_grad()
-        alpha_loss.backward()
-        self.opt_alpha.step()
+        if self.fixed_alpha is None:
+            alpha_loss = -(self.log_alpha * (lp.detach() + self.target_ent)).mean()
+            self.opt_alpha.zero_grad()
+            alpha_loss.backward()
+            self.opt_alpha.step()
         polyak(self.q, self.q_targ, self.tau)
+        return dict(q_loss=q_loss.item(), pi_loss=pi_loss.item(), alpha=float(alpha), entropy=-lp.mean().item())
 
 
 class PPO:

@@ -7,4 +7,6 @@
 #SBATCH --mem=4G
 # VERIFY: add the NYU partition/account lines (e.g. #SBATCH --account=..., #SBATCH --partition=...).
 set -euo pipefail
-poetry run python scripts/sweep.py "$1" --index "$SLURM_ARRAY_TASK_ID" "${@:2}"  # extra args, e.g. --group 3
+# Python: inside the Apptainer image when SIF is exported at submission (sbatch passes the environment), else poetry.
+if [[ -n ${SIF:-} ]]; then PY=(apptainer exec --nv --bind "$PWD" "$SIF" env/venv/bin/python); else PY=(poetry run python); fi
+"${PY[@]}" scripts/sweep.py "$1" --index "$SLURM_ARRAY_TASK_ID" "${@:2}"  # extra args, e.g. --group 3

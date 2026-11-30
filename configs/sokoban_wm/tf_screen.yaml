@@ -1,0 +1,7 @@
+# Transformer screening: N = 10k, P ~ 100k, 1 seed (same data streams and PPO protocol as the CNN).
+base: configs/sokoban_wm/base.yaml
+results_dir: results/runs
+n_seeds: 1
+set: {arch: transformer, wm_lr: 3.0e-4}
+grid:
+  N: [10000]

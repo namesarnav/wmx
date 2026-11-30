@@ -1,0 +1,6 @@
+# Reduced pilot: N {10k, 50k, 100k} at P ~ 100k per member, 5 members, 3 seeds, one horizon.
+base: configs/pendulum/base.yaml
+results_dir: results/runs
+n_seeds: 3
+grid:
+  N: [10000, 50000, 100000]

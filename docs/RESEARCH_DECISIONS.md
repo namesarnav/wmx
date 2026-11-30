@@ -38,9 +38,34 @@ in docs/DECISIONS.md.
 | Bootstrap | specified | maze-cluster bootstrap (environment-aware) for N fits |
 | Forms | specified | const, log, power, power+floor, logistic, broken, exponential, saturating, quadratic-in-log N (nonmonotonic). E3 keeps its own six. |
 
-## Sokoban CNN / Transformer, Pendulum
-Filled in with build Stages B–D (architecture scaling rule, training-budget convention, PPO and SAC hyper-parameters,
-invalid-state convention, evaluation episodes).
+## Sokoban CNN / Transformer (configs/sokoban_wm/)
+| Decision | Status | Value / note |
+|---|---|---|
+| Levels | provisional | 6×6 incl. walls, 2 boxes, reverse-play generator (30 steps; solvable by construction), T_eval = 30 |
+| Level splits | provisional | training data, validation data and evaluation start levels come from three independent generator seed streams of the same distribution (same-distribution evaluation, independent episodes). Unseen-layout generalisation is not part of the pilot. |
+| Behaviour policy | provisional | BFS-optimal action, uniform random w.p. 0.2; identical for every N (competence does not grow with N) |
+| Nested data | specified | one stream of N_max per data seed; the N-dataset is its first N transitions |
+| Representation | specified | 7-class cell grid (lossless); the policy sees the flattened one-hot grid for every architecture |
+| Output factorisation | specified | CNN: independent categorical cells; Transformer: autoregressive over cells after [a, x] |
+| Decoding | provisional | `argmax` (deterministic) for every capacity; `sample` is an ablation |
+| Reward / termination | provisional | `known`: the env's reward and solved-test on predicted boards (isolates transitions); `learned` heads are an ablation |
+| Invalid boards | provisional | `continue` (never repaired; rates logged per check); `terminate` is an ablation |
+| Capacity scaling rule | provisional | width only, depth 4 fixed (CNN channels / Transformer d_model, 4 heads); exact parameter counts logged |
+| Training budget | provisional | fixed 20,000 steps × batch 256 for every N and P (epochs and validation loss logged: large models may be under-trained — say so) |
+| Reference policy | provisional | BC on the first 10,000 transitions, ε = 0.01 uniform mixing (a smoothed policy); the same for every N, P, arch |
+| PPO | provisional | lr 3e-4, clip 0.2, 4 epochs, minibatch 500, γ 0.99, λ 0.95, no entropy bonus, 4,000 synthetic transitions per iteration, 300 iterations, checkpoint every 10 (VERIFY on the screening run) |
+| Rollouts | provisional | branched from dataset boards, H = 10 primary; restarts logged; truncation bootstraps, model termination does not |
+| Evaluation | provisional | 256 fixed levels (eval_seed), stochastic policy, undiscounted return over T_eval; per-episode returns stored (bootstrap of ε*obs over levels) |
+| Pilot grid | specified (followup) | N {10k, 50k, 100k} × P {10k, 100k, 1M} × 3 seeds; exploratory only |
+
+## Pendulum (configs/pendulum/)
+| Decision | Status | Value / note |
+|---|---|---|
+| Behaviour | provisional | uniform random actions (fixed for every N); 200-step episodes |
+| Model | provisional | 5 Gaussian MLP members (3 hidden layers), predicting normalised Δs and r; P ≈ 100k per member |
+| Reward | provisional | `known`: Pendulum's reward r(s, a) on model states (shared; isolates dynamics); `learned` is an ablation |
+| SAC | provisional | automatic temperature (fixed α configurable), twin and target critics, synthetic replay only, H = 10, 400 rollouts and 200 updates per iteration, 200 iterations |
+| Reference return | specified | the reward upper bound 0 (not an achieved optimum) is used only for normalisation |
 
 ## Primary metrics (all experiments)
 | Decision | Status | Value / note |

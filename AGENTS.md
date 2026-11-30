@@ -120,6 +120,16 @@ py -c "import json,glob,statistics as s; t=[json.load(open(f)) for f in glob.glo
 - `py scripts/study.py analyze eN configs/study/<sweeps...>`, then `py scripts/study.py plot eN`.
 - The sweeps for each experiment are listed in `scripts/study.py`'s header.
 
+### Tier 1c — Dec 10 presentation suite (CPU + GPU)
+Follow `docs/PRESENTATION_RUNBOOK.md` in order:
+```bash
+py -m pytest -q tests/test_presentation.py tests/test_sokoban_wm.py   # gate for this tier
+scripts/run/presentation.sh tier debug
+scripts/run/presentation.sh tier core        # extended / full add the optional experiments
+scripts/run/presentation.sh figures
+```
+Report `results/analysis/presentation/status.csv` and `results/analysis/presentation/figures/index.csv`.
+
 ### Tier 2 — FrozenLake in full + its analysis (required; CPU)
 ```bash
 scripts/run/frozenlake.sh all       # n_sweep, fill_ablation, safe_horizon, planning
