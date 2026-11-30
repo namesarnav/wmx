@@ -14,6 +14,7 @@ import hashlib
 import json
 import shutil
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import matplotlib
@@ -105,10 +106,23 @@ def compare(committed: pd.DataFrame, recomputed: pd.DataFrame, key: str, table: 
                        extra=len(r.index.difference(c.index)), cells_differing=len({d["key"] for d in diffs}))
 
 
+def _recompute(job):
+    """One original table, recomputed with the original code: 'run' -> per-run fits (q1/q3), 'cell' -> pooled cells
+    with bootstrap CIs (q2/q4). Each job seeds its own RNG exactly as scripts/analyze.py did, so jobs can run in
+    parallel and still reproduce the committed CIs."""
+    key, sweep, df, D = job
+    if key == "run":
+        return key, sweep, pd.DataFrame([dict(run=r, **run_summary(g, D)) for r, g in df.groupby("run")])
+    return key, sweep, summarize_cells(df, D)
+
+
 def reconcile():
     D, S = load_decisions("configs/analysis.yaml"), sweeps()
     jobs = [("n_sweep", "q1_fits.csv", "run"), ("n_sweep", "q2_cells.csv", "cell"), ("planning", "q1_fits.csv", "run"),
             ("safe_horizon", "q3_horizon.csv", "run"), ("fill_ablation", "q4_mechanisms.csv", "cell")]
+    need = {(k, s) for s, _, k in jobs if s in S} | {("cell", s) for s in ("n_sweep", "fill_ablation", "planning") if s in S}
+    with ProcessPoolExecutor(len(need)) as ex:                 # every table computed once, all at the same time
+        rec_of = {(k, s): r for k, s, r in ex.map(_recompute, [(k, s, S[s], D) for k, s in sorted(need)])}
     diffs, summary = [], []
     for sweep, name, key in jobs:
         f = COMMITTED / sweep / name
@@ -117,11 +131,7 @@ def reconcile():
         df, side = S[sweep], json.loads(f.with_name({"q1_fits.csv": "q1_forms.json", "q2_cells.csv": "q2_scaling.json",
                                                      "q3_horizon.csv": "q3_safe_horizon.json",
                                                      "q4_mechanisms.csv": "q4_mechanisms.json"}[name]).read_text())
-        if key == "run":
-            rec = pd.DataFrame([dict(run=r, **run_summary(g, D)) for r, g in df.groupby("run")])
-        else:
-            rec = summarize_cells(df, D)
-        d, s = compare(pd.read_csv(f), rec, key, f"{sweep}/{name}")
+        d, s = compare(pd.read_csv(f), rec_of[(key, sweep)], key, f"{sweep}/{name}")
         now_runs, now_git = set(df.run), {git_of(r) for r in df.run}
         s |= dict(runs_in_sidecar=len(side["runs"]), runs_now=len(now_runs),
                   runs_added=len(now_runs - set(side["runs"])), runs_removed=len(set(side["runs"]) - now_runs),
@@ -142,7 +152,7 @@ def reconcile():
     for sweep in ("n_sweep", "fill_ablation", "planning"):
         if sweep not in S:
             continue
-        pooled = summarize_cells(S[sweep], D).set_index("cell")
+        pooled = rec_of[("cell", sweep)].set_index("cell")
         per = pd.DataFrame([dict(cell=g.cell.iloc[0], **run_summary(g, D), **observed(g)) for _, g in S[sweep].groupby("run")])
         for c, g in per.groupby("cell"):
             fin = np.isfinite(g.d_star)
