@@ -112,6 +112,66 @@ def inject(cfg: TabularConfig, m: Maze, Mt: Model) -> Model:
     return model_of(m, T)
 
 
+class Infeasible(Exception):
+    """A matched-error target that no valid perturbation of the requested structure can reach."""
+
+
+def _waterfill(caps: np.ndarray, total: float) -> np.ndarray:
+    """Split `total` as evenly as possible over pairs with per-pair caps (pairs below the even share get their cap)."""
+    e, left, order = np.zeros(len(caps)), total, np.argsort(caps)
+    for i, j in enumerate(order):
+        e[j] = min(caps[j], left / (len(caps) - i))
+        left -= e[j]
+    return e
+
+
+def matched(cfg: TabularConfig, m: Maze, Mt: Model, pi0: torch.Tensor, model_seed: int) -> tuple[Model, dict]:
+    """Presentation M1: the true T with error e(s, a) = 0.5 ||T'(.|s,a) - T(.|s,a)||_1 whose MEAN over X (all actions of
+    non-absorbing states) equals pert_delta. At a perturbed pair, mass e moves onto one target successor, taken
+    proportionally from the other successors, so e is exact and T' stays a distribution:
+      target = argmax (optimistic) / argmin (pessimistic) / random (random) of w(s') = r_next(s') + gamma V*_true(s')
+    over the true successor support (pert_support 'true') or every state ('any': impossible transitions, an ablation).
+    Region and concentration use relevance = true state-action occupancy of the fixed pi0 (privileged; used only to
+    BUILD the intervention, never by the optimiser). Raises Infeasible when the pairs' capacities cannot hold the
+    total error |X| * pert_delta."""
+    rng, g = np.random.default_rng(model_seed), cfg.gamma
+    S, A = m.T.shape[:2]
+    w = m.r_next + g * values(optimal_policy(Mt, g), Mt, g).numpy()
+    rel = occupancy(pi0, Mt, g).numpy()
+    X = [(s, a) for s in np.flatnonzero(~m.absorbing) for a in range(A)]
+    order = sorted(X, key=lambda sa: -rel[sa])                       # most relevant first
+    half = (len(order) + 1) // 2
+    pool = {"any": order, "critical": order[:half], "irrelevant": order[half:][::-1]}[cfg.pert_region]
+    if cfg.pert_spread == "concentrated":
+        k = max(1, math.ceil(cfg.pert_frac * len(X)))
+        pool = [pool[i] for i in rng.permutation(len(pool))][:k] if cfg.pert_region == "any" else pool[:k]
+    tgt, caps = [], []
+    for s, a in pool:
+        sup = np.flatnonzero(m.T[s, a] > 0) if cfg.pert_support == "true" else np.arange(S)
+        t = (sup[np.argmax(w[sup])] if cfg.pert_sign == "optimistic" else sup[np.argmin(w[sup])]
+             if cfg.pert_sign == "pessimistic" else rng.choice(sup))
+        tgt.append(int(t))
+        caps.append(1.0 - m.T[s, a, t])
+    total = cfg.pert_delta * len(X)
+    info = dict(n_X=len(X), n_pool=len(pool), capacity=float(np.sum(caps)), target_total=total)
+    if np.sum(caps) < total - 1e-12:
+        raise Infeasible(json.dumps(info))
+    e, T = _waterfill(np.array(caps), total), m.T.copy()
+    for (s, a), t, ek in zip(pool, tgt, e):
+        q = m.T[s, a].copy()
+        q[t] = 0.0
+        q = q / q.sum() if q.sum() > 0 else q
+        T[s, a] = m.T[s, a] + ek * (np.eye(S)[t] - q)
+    T = np.clip(T, 0.0, None)
+    T /= T.sum(-1, keepdims=True)
+    err = 0.5 * np.abs(T - m.T).sum(-1)[~m.absorbing]
+    info |= dict(delta_mean_X=float(err.mean()), delta_max_X=float(err.max()), n_perturbed=int((e > 1e-15).sum()),
+                 rel_weighted_error=float((rel[~m.absorbing] * err).sum() / max(rel[~m.absorbing].sum(), 1e-300)))
+    if abs(info["delta_mean_X"] - cfg.pert_delta) > 1e-9:
+        raise RuntimeError(f"matched: mean error {info['delta_mean_X']:.3e} != target {cfg.pert_delta}")
+    return model_of(m, T), info
+
+
 def optimise(cfg: TabularConfig, M: Model, pi0: torch.Tensor, opt_seed: int):
     """Checkpoint policies [(step, pi (S, A), extras)]. bok: step = K; extras = analytic best-of-K KL (valid only
     without ties) and the number of candidates tied with the selected score among the first K."""
@@ -147,7 +207,16 @@ def run(cfg: TabularConfig, run_dir: Path) -> pd.DataFrame:
     data = dataset(cfg, m, sd["data"])
     pi0 = reference(m, cfg)
     Mt, Mh = model_of(m, m.T), fit(cfg, data, m)
-    M_opt = Mt if cfg.condition == "oracle" else inject(cfg, m, Mt) if cfg.condition == "injected" else Mh
+    pert = {}
+    if cfg.condition == "matched":
+        try:
+            M_opt, pert = matched(cfg, m, Mt, pi0, sd["model"])
+        except Infeasible as e:                                     # a result, not a failure: recorded and skipped
+            (run_dir / "infeasible.json").write_text(str(e))
+            (run_dir / "done").touch()
+            return pd.DataFrame()
+    else:
+        M_opt = Mt if cfg.condition == "oracle" else inject(cfg, m, Mt) if cfg.condition == "injected" else Mh
     clock["setup_s"] = time.perf_counter() - t0
 
     # 5-6: optimise in the frozen model; every checkpoint policy is saved
@@ -182,7 +251,7 @@ def run(cfg: TabularConfig, run_dir: Path) -> pd.DataFrame:
                  tv_max_seen=float(err[seen & live].max()) if (seen & live).any() else np.nan,
                  tv_w_data=float((torch.as_tensor(n_sa) * err).sum() / n_sa.sum()),
                  n_seen_sa=int(seen.sum()), coverage=float((seen & live).sum() / live.sum()),
-                 n_data_b=int((m.route[data[0]] == "b").sum()), **structure(m))
+                 n_data_b=int((m.route[data[0]] == "b").sum()), **structure(m), **pert)
     if labelled:
         for r in "ab":
             pr = torch.as_tensor(value_iteration(m, cfg.plan_gamma, np.isin(m.route, [r, ""])), dtype=DT)

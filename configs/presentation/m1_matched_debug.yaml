@@ -1,0 +1,9 @@
+base: configs/study/base.yaml
+results_dir: results/runs
+n_seeds: 1
+set: {condition: matched, pert_support: "true", pert_frac: 0.05, steps: 200, every: 20}
+grid:
+  pert_delta: [0.05]
+  pert_spread: [diffuse, concentrated]
+  pert_region: [any, critical, irrelevant]
+  pert_sign: [optimistic, pessimistic, random]

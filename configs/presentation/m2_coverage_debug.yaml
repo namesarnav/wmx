@@ -1,0 +1,6 @@
+base: configs/study/base.yaml
+results_dir: results/runs
+n_seeds: 1
+set: {N: 2000, save_local: true, steps: 200, every: 20}
+grid:
+  p_B: [0.01, 0.5]

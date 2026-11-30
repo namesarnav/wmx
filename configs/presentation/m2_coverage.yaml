@@ -1,0 +1,8 @@
+# Presentation M2: coverage at fixed N; per-episode probability p_B that the data policy takes the risky route B.
+# The reference policy is fixed (route A) for every p_B; seeds are paired across p_B (same data seed stream).
+base: configs/study/base.yaml
+results_dir: results/runs
+n_seeds: 5
+set: {N: 10000, save_local: true}           # provisional N = 10,000 (followup.md)
+grid:
+  p_B: [0.01, 0.05, 0.1, 0.2, 0.5]

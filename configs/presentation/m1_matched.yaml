@@ -1,0 +1,13 @@
+# Presentation M1: matched aggregate transition error, different structure (two-route maze, exact PG in the perturbed
+# true model). Mean error over X (all actions of non-absorbing cells) is matched exactly; max and relevance-weighted
+# error are recorded. Infeasible targets write infeasible.json (listed by the analysis, never dropped silently).
+# Seeds: random-sign / random-location structures differ across seeds; deterministic structures replicate exactly.
+base: configs/study/base.yaml
+results_dir: results/runs
+n_seeds: 5
+set: {condition: matched, pert_support: "true", pert_frac: 0.05}   # provisional: RESEARCH_DECISIONS.md
+grid:
+  pert_delta: [0.01, 0.025, 0.05, 0.1]
+  pert_spread: [diffuse, concentrated]
+  pert_region: [any, critical, irrelevant]
+  pert_sign: [optimistic, pessimistic, random]

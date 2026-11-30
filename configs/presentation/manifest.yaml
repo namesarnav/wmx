@@ -1,0 +1,192 @@
+# PRESENTATION_EXPERIMENT_MANIFEST (machine-readable). One entry per experiment of the Dec 10 suite.
+# `python scripts/presentation.py status` reads it and reports done / total runs per sweep and which outputs exist;
+# `python scripts/presentation.py plan TIER` prints the commands of a tier in dependency order.
+# `scripts/run/presentation.sh tier TIER` runs a tier; one failed experiment never stops the others.
+# Tiers are cumulative: core includes nothing of debug; extended adds to core; full adds to extended.
+# implemented: false = code not written yet (listed so the plan is complete; the runner skips it with a note).
+tiers:
+  debug: [fl_oracle_debug, m1_debug, m2_debug, m4_debug, cnn_debug, tf_debug, pendulum_debug]
+  core: [fl_audit, fl_verify, fl_oracle, fl_heldout, m1, m2, m4, m4_heldout_scale, cnn1_screen, cnn2, cnn3, figures]
+  extended: [cnn4_horizon, tf_screen, tf_pilot, cnn_heldout_N, cnn5_errors]
+  full: [pendulum]
+
+experiments:
+  # ---------------------------------------------------------------- Phase 1: FrozenLake (Experiment 0 preserved)
+  fl_audit:
+    priority: 1
+    resources: cpu
+    depends: []                     # needs the existing Experiment 0 runs under results/runs/frozenlake/
+    commands: [scripts/run/frozenlake.sh audit]
+    outputs: [results/analysis/frozenlake_audit/reconcile_summary.csv, results/analysis/frozenlake_audit/cells_n_sweep.csv]
+  fl_verify:
+    priority: 1
+    resources: cpu
+    depends: [fl_audit]
+    commands: [scripts/run/frozenlake.sh verify]
+    outputs: [results/analysis/frozenlake_audit/verify_kl.csv]
+  fl_oracle:
+    priority: 1
+    resources: cpu
+    depends: []
+    sweeps: [configs/frozenlake/oracle.yaml]
+    commands: [scripts/run/frozenlake.sh oracle]
+    outputs: [results/runs/frozenlake/oracle]
+  fl_oracle_debug:
+    priority: 0
+    resources: cpu
+    depends: []
+    commands: [scripts/run/frozenlake.sh debug]
+    outputs: [results/runs/frozenlake/debug]
+  fl_heldout:
+    priority: 1
+    resources: cpu
+    depends: [fl_audit]             # fits frozen first (audit writes them), then the untouched runs are scored
+    sweeps: [configs/frozenlake/n_heldout.yaml]
+    commands: [scripts/run/frozenlake.sh n_heldout, scripts/run/frozenlake.sh audit]
+    outputs: [results/analysis/frozenlake_audit/heldout_predictions.csv, results/analysis/frozenlake_audit/forms_N.csv]
+
+  # ---------------------------------------------------------------- Phase 2: controlled and procedural mazes
+  m1:
+    priority: 2
+    resources: cpu
+    depends: []
+    sweeps: [configs/presentation/m1_matched.yaml, configs/presentation/m1_impossible.yaml, configs/presentation/m1_controls.yaml]
+    commands: [scripts/run/presentation.sh m1]
+    outputs: [results/analysis/presentation/m1/cells.csv, results/analysis/presentation/m1/infeasible.csv]
+  m1_debug:
+    priority: 0
+    resources: cpu
+    depends: []
+    sweeps: [configs/presentation/m1_matched_debug.yaml]
+    commands: [scripts/run/presentation.sh m1 debug]
+    outputs: [results/analysis/presentation_debug/m1/cells.csv]
+  m2:
+    priority: 2
+    resources: cpu
+    depends: []
+    sweeps: [configs/presentation/m2_coverage.yaml]
+    commands: [scripts/run/presentation.sh m2]
+    outputs: [results/analysis/presentation/m2/coverage_cells.csv, results/analysis/presentation/m2/maps.npz]
+  m2_debug:
+    priority: 0
+    resources: cpu
+    depends: []
+    sweeps: [configs/presentation/m2_coverage_debug.yaml]
+    commands: [scripts/run/presentation.sh m2 debug]
+    outputs: [results/analysis/presentation_debug/m2/coverage_cells.csv]
+  m4:
+    priority: 2
+    resources: cpu
+    depends: []
+    sweeps: [configs/presentation/m4.yaml]
+    commands: [scripts/run/presentation.sh m4]
+    outputs: [results/analysis/presentation/m4/fits_N.csv, results/analysis/presentation/m4/heldout_mazes.csv]
+  m4_debug:
+    priority: 0
+    resources: cpu
+    depends: []
+    sweeps: [configs/presentation/m4_debug.yaml]
+    commands: [scripts/run/presentation.sh m4 debug]
+    outputs: [results/analysis/presentation_debug/m4/fits_N.csv]
+  m4_heldout_scale:
+    priority: 3
+    resources: cpu
+    depends: [m4]                   # run only after m4's fits are written (frozen); scored at N = 300,000
+    sweeps: [configs/presentation/m4_largeN.yaml]
+    commands: [scripts/run/presentation.sh m4_largeN]
+    outputs: [results/analysis/presentation/m4/fits_N.csv]
+
+  # ---------------------------------------------------------------- Phase 3-5: neural (Stages B-D of the build)
+  cnn_debug:
+    priority: 0
+    resources: gpu
+    depends: []
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh debug]
+    outputs: [results/runs/sokoban_cnn/debug]
+  cnn1_screen:
+    priority: 4
+    resources: gpu
+    depends: [cnn_debug]
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh screen]
+    outputs: [results/runs/sokoban_cnn/screen]
+  cnn2:
+    priority: 5
+    resources: gpu
+    depends: [cnn1_screen]          # size the grid from the measured screening runtime
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh pilot]
+    outputs: [results/runs/sokoban_cnn/pilot]
+  cnn3:
+    priority: 5
+    resources: cpu
+    depends: [cnn2]                 # reuses cnn2 checkpoints: no new training
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh analyze]
+    outputs: [results/analysis/presentation/cnn/cells.csv]
+  cnn4_horizon:
+    priority: 6
+    resources: gpu
+    depends: [cnn2]                 # reuses the frozen N=50k, P~100k models
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh horizon]
+    outputs: [results/runs/sokoban_cnn/horizon]
+  cnn5_errors:
+    priority: 6
+    resources: gpu
+    depends: [cnn2]
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh errors]
+    outputs: [results/analysis/presentation/cnn/errors.csv]
+  cnn_heldout_N:
+    priority: 7
+    resources: gpu
+    depends: [cnn3]                 # only after the pilot analysis is frozen
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh heldout]
+    outputs: [results/runs/sokoban_cnn/heldout]
+  tf_debug:
+    priority: 0
+    resources: gpu
+    depends: []
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh tf_debug]
+    outputs: [results/runs/sokoban_cnn/tf_debug]
+  tf_screen:
+    priority: 6
+    resources: gpu
+    depends: [tf_debug, cnn2]       # same datasets as the CNN
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh tf_screen]
+    outputs: [results/runs/sokoban_cnn/tf_screen]
+  tf_pilot:
+    priority: 7
+    resources: gpu
+    depends: [tf_screen]
+    implemented: false
+    commands: [scripts/run/sokoban_cnn.sh tf_pilot]
+    outputs: [results/runs/sokoban_cnn/tf_pilot]
+  pendulum_debug:
+    priority: 0
+    resources: gpu
+    depends: []
+    implemented: false
+    commands: [scripts/run/pendulum.sh debug]
+    outputs: [results/runs/pendulum/debug]
+  pendulum:
+    priority: 8
+    resources: gpu
+    depends: [pendulum_debug]
+    implemented: false
+    commands: [scripts/run/pendulum.sh pilot]
+    outputs: [results/runs/pendulum/pilot]
+
+  # ---------------------------------------------------------------- Phase 6-7: statistics and figures
+  figures:
+    priority: 9
+    resources: cpu
+    depends: []                     # uses whatever finished; missing experiments are drawn as "missing"
+    implemented: false
+    commands: [scripts/run/presentation.sh figures]
+    outputs: [results/analysis/presentation/figures]

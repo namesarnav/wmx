@@ -19,6 +19,7 @@ __pycache__/
 *.pt
 .ipynb_checkpoints/
 
+updates/
 
 # Claude Files - Not needed
 CLAUDE.md

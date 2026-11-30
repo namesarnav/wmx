@@ -1,0 +1,9 @@
+# Perfect-model control for FrozenLake (presentation Phase 1): the optimiser's model IS the true model, so imagined
+# and true returns must agree at every checkpoint (the run raises otherwise). Same data, pi0 and optimiser as n_sweep;
+# N only changes pi0 (behaviour cloning). Any true-return decline here is optimiser behaviour, not model exploitation.
+base: configs/frozenlake/base.yaml
+results_dir: results/runs
+n_seeds: 5
+set: {model: oracle}
+grid:
+  N: [500, 10000, 100000]

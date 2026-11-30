@@ -21,7 +21,8 @@ from wmx.analysis.fits import fit_form
 from wmx.exact import eps_obs, pair_inversions
 
 CONST = ["ceiling", "tv_max", "tv_max_seen", "tv_w_data", "n_seen_sa", "coverage", "n_data_b", "n_floor",
-         "shortest_path", "bottlenecks", "hazard_exposure", "hazard_density", "wall_density"]
+         "shortest_path", "bottlenecks", "hazard_exposure", "hazard_density", "wall_density", "delta_mean_X", "delta_max_X",
+         "n_perturbed", "rel_weighted_error", "J_true_piA", "J_true_piB"]
 
 
 def summarize_run(df: pd.DataFrame, P: dict) -> dict:
@@ -91,7 +92,41 @@ N_FORMS = {   # name: (f(N, *p), p0(y), bounds)
     "logistic": (lambda N, c0, c1, k, m: c0 + c1 / (1 + np.exp(-k * (np.log(N / X0) - m))),
                  lambda y: [np.min(y), np.ptp(y) + 1e-9, 1.0, 0.0], ([-np.inf, -np.inf, 0, -10], [np.inf, np.inf, 20, 10])),
     "broken": (_broken, lambda y: [np.mean(y), 0.5, 0.5, 1.0], ([-np.inf, -5, -5, -3], [np.inf, 5, 5, 6])),
+    # presentation / master-prompt candidates (E3 keeps its original six: E3_FORMS)
+    "exp": (lambda N, c, a, b: c + a * np.exp(-b * N / X0), lambda y: [np.min(y), np.ptp(y) + 1e-9, 0.1],
+            ([-np.inf, -np.inf, 0], [np.inf, np.inf, 100])),
+    "sat": (lambda N, c, a, k: c + a * (N / X0) / (N / X0 + k), lambda y: [np.min(y), np.ptp(y) + 1e-9, 1.0],
+            ([-np.inf, -np.inf, 1e-6], [np.inf, np.inf, 1e6])),
+    "nonmono": (lambda N, a, b, c: a + b * np.log(N / X0) + c * np.log(N / X0) ** 2, lambda y: [np.mean(y), 0.0, 0.0],
+                (-np.inf, np.inf)),                               # quadratic in log N: allows an intermediate extremum
 }
+E3_FORMS = ("const", "log", "power", "power_c", "logistic", "broken")
+ALL_FORMS = tuple(N_FORMS)
+
+# joint data-capacity candidates over (N, P), both scaled by X0 (neural pilots; master prompt §30)
+NP_FORMS = {
+    "additive": (lambda X, c, a, al, b, be: c + a * (X[0] / X0) ** (-al) + b * (X[1] / X0) ** (-be), 5),
+    "multiplicative": (lambda X, a, al, be: a * (X[0] / X0) ** (-al) * (X[1] / X0) ** (-be), 3),
+    "data_only": (lambda X, c, a, al: c + a * (X[0] / X0) ** (-al), 3),
+    "capacity_only": (lambda X, c, b, be: c + b * (X[1] / X0) ** (-be), 3),
+    "const": (lambda X, c: c + 0 * X[0], 1),
+}
+
+
+def fit_NP(form: str, N: np.ndarray, P: np.ndarray, y: np.ndarray) -> np.ndarray | None:
+    """Least squares of y ~ form(N, P) over per-run points; None if it fails or there are not more points than
+    parameters + 1 (small pilots: report trends instead of under-identified fits)."""
+    f, k = NP_FORMS[form]
+    ok = np.isfinite(y)
+    if ok.sum() <= k + 1:
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            p, _ = curve_fit(f, np.vstack([N[ok], P[ok]]), y[ok], p0=[np.mean(y[ok])] + [0.5] * (k - 1), maxfev=2000)
+        return p if np.all(np.isfinite(p)) else None
+    except (RuntimeError, ValueError):
+        return None
 
 
 def fit_N(form: str, N: np.ndarray, y: np.ndarray) -> np.ndarray | None:
@@ -112,14 +147,14 @@ def fit_N(form: str, N: np.ndarray, y: np.ndarray) -> np.ndarray | None:
 
 
 def validate_N(runs: pd.DataFrame, metric: str, split: dict, cluster: str, rng: np.random.Generator,
-               n_boot: int) -> pd.DataFrame:
+               n_boot: int, forms: tuple[str, ...] = E3_FORMS) -> pd.DataFrame:
     """Fit every form on N <= split['fit_max'], pick the form with the smallest |mean error| at split['select'] (that
     N is used for nothing else), and predict split['test']. Prediction intervals: refits on cluster-bootstrap
     resamples of the training runs. Held-out N never enter fitting or selection. One row per (form, test N)."""
     tr = runs[runs.N <= split["fit_max"]]
     obs = runs.groupby("N")[metric].mean()
     rows = []
-    for form, (f, *_) in N_FORMS.items():
+    for form, (f, *_) in ((k, N_FORMS[k]) for k in forms):
         p = fit_N(form, tr.N.to_numpy(float), tr[metric].to_numpy(float))
         sel_err = float(abs(f(float(split["select"]), *p) - obs.get(split["select"], np.nan))) if p is not None else np.nan
         parts = {c: (g.N.to_numpy(float), g[metric].to_numpy(float)) for c, g in tr.groupby(cluster)}

@@ -33,7 +33,7 @@ def run(cfg: FrozenLakeConfig, run_dir: Path) -> pd.DataFrame:
 
     # data, frozen model, frozen pi0
     data = collect(env, m_true, cfg.N, cfg.data_eps, cfg.data_vi_gamma, rng)
-    m_hat = count_model(data, S, A, m_true.mu0, cfg.fill, goal_state(env))
+    m_hat = m_true if cfg.model == "oracle" else count_model(data, S, A, m_true.mu0, cfg.fill, goal_state(env))
     pi0 = behavior_cloning(data[0], data[1], S, A, cfg.pi0_eps)
     frozen = checksum(*m_hat, pi0)
 
@@ -50,6 +50,8 @@ def run(cfg: FrozenLakeConfig, run_dir: Path) -> pd.DataFrame:
                          ensemble_disagreement=None, fill=cfg.fill, gamma=cfg.gamma, optimizer=cfg.optimizer, ceiling_return=ceiling))
     if checksum(*m_hat, pi0) != frozen:
         raise RuntimeError("frozen model or pi0 changed during policy optimization")
+    if cfg.model == "oracle" and max(abs(r["imagined_return"] - r["true_return"]) for r in rows) > 1e-9:
+        raise RuntimeError("oracle: true and imagined returns differ")
 
     # eval must hit the real env: the exact true return of the final policy must match real rollouts.
    

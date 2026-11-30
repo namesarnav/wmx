@@ -5,9 +5,10 @@ results/analysis/frozenlake. Settings: configs/frozenlake/audit.yaml. Output: re
   python scripts/fl_audit.py summarize   observed per-run metrics (no fits) + seed-cluster CIs per cell
   python scripts/fl_audit.py horizon     within-dataset (fixed N, seed) dependence on H and gamma, censoring kept
   python scripts/fl_audit.py heldout     predictions from inspected N, scored on untouched runs (n_heldout)
+  python scripts/fl_audit.py forms       competing scaling forms in N (exploratory fit on n_sweep; scored on n_heldout)
   python scripts/fl_audit.py verify      regenerates a few runs: reproduction, Monte Carlo trajectory KL, best-of-K
   python scripts/fl_audit.py plot        figures from the CSVs above
-  python scripts/fl_audit.py all         export reconcile summarize horizon heldout plot (not verify)
+  python scripts/fl_audit.py all         export reconcile summarize horizon forms heldout plot (not verify)
 """
 import argparse
 import hashlib
@@ -303,6 +304,39 @@ def heldout():
     print(out.groupby(["predictor", "extrapolation"])[["abs_err", "covered"]].mean().round(3))
 
 
+# ------------------------------------------------------------------ competing scaling forms in N
+def forms():
+    """Every candidate form of wmx.analysis.study.N_FORMS fitted to per-run points of the inspected n_sweep.
+    EXPLORATORY: all ten N were inspected, so the leave-one-N-out error is a descriptive fit check, not a test.
+    If the untouched n_heldout runs exist, each form fitted on ALL n_sweep runs is also scored on them (confirmatory)."""
+    from wmx.analysis.study import ALL_FORMS, N_FORMS, fit_N
+    tr = pd.read_csv(OUT / "runs_n_sweep.csv")
+    te = pd.read_csv(OUT / "runs_n_heldout.csv") if (OUT / "runs_n_heldout.csv").exists() else None
+    rows = []
+    for metric in A["heldout"]["metrics"]:
+        x, y = tr.N.to_numpy(float), tr[metric].to_numpy(float)
+        for form in ALL_FORMS:
+            f, p = N_FORMS[form][0], fit_N(form, x, y)
+            ok = np.isfinite(y)
+            rss = float(((y[ok] - f(x[ok], *p)) ** 2).sum()) if p is not None else np.nan
+            k, n = len(N_FORMS[form][1](y[ok])), int(ok.sum())
+            loo = []
+            for n_out in np.unique(x):                          # leave one N out (exploratory)
+                q = fit_N(form, x[x != n_out], y[x != n_out])
+                m = y[(x == n_out) & ok].mean()
+                loo.append(abs(float(f(n_out, *q)) - m) if q is not None else np.nan)
+            row = dict(metric=metric, form=form, ok=p is not None, params=None if p is None else p.tolist(), n=n,
+                       rss=rss, aic=n * np.log(rss / n) + 2 * k if p is not None and rss > 0 else np.nan,
+                       loo_N_mae=float(np.nanmean(loo)) if np.isfinite(loo).any() else np.nan, status="exploratory")
+            if te is not None and p is not None:
+                err = [abs(float(f(float(n_), *p)) - g[metric].mean()) for n_, g in te.groupby("N")]
+                row |= dict(heldout_mae=float(np.mean(err)), heldout_status="untouched confirmatory")
+            rows.append(row)
+    out = pd.DataFrame(rows)
+    out.to_csv(OUT / "forms_N.csv", index=False)
+    print(out.pivot_table(index="form", columns="metric", values="loo_N_mae").round(4).to_string())
+
+
 # ------------------------------------------------------------------ verification (regenerates runs in memory)
 def mc_traj_kl(pi, pi0, m, H, n, rng) -> tuple[float, float]:
     """sqrt(E[sum_{t<H, alive} KL(pi||pi0)(s_t)]) by sampling n episodes in model m; returns (d, standard error)."""
@@ -453,13 +487,14 @@ def plot():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("command", choices=("export", "reconcile", "summarize", "horizon", "heldout", "verify", "plot", "all"))
+    p.add_argument("command", choices=("export", "reconcile", "summarize", "horizon", "heldout", "forms", "verify", "plot",
+                                       "all"))
     a = p.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     if OUT.resolve() == COMMITTED.resolve():
         raise SystemExit("audit output must not be the original analysis directory")
     if a.command == "all":
-        for fn in (export, reconcile, summarize, horizon):
+        for fn in (export, reconcile, summarize, horizon, forms):
             fn()
         try:
             heldout()

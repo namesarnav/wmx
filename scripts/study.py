@@ -22,7 +22,7 @@ from matplotlib.colors import ListedColormap
 
 from sweep import expand
 from wmx.analysis.fits import fit_form
-from wmx.analysis.study import (D_FORMS, N_FORMS, cluster_ci, extrapolate_run, fit_d, fit_N, path_dependence,
+from wmx.analysis.study import (ALL_FORMS, D_FORMS, N_FORMS, cluster_ci, extrapolate_run, fit_d, fit_N, path_dependence,
                                 summarize_run, validate_N)
 from wmx.config import make_config
 from wmx.exact import DT, B_bound, H_eps, Model, binned, model_of, value
@@ -31,7 +31,7 @@ from wmx.utils import git_hash
 
 P = yaml.safe_load(Path("configs/study/analysis.yaml").read_text())
 KEYS = ["condition", "N", "seed", "a0", "gamma", "p_B", "inject_cells", "inject_mag", "inject_sign", "optimizer",
-        "held_out", "env_seed", "map"]
+        "held_out", "env_seed", "map", "pert_delta", "pert_spread", "pert_region", "pert_sign", "pert_support"]
 CK = ["step", "J_true", "J_model", "d_true", "d_model", "improve_true", "improve_model", "gap", "abs_gap", "route",
       "mass_b", "tv_w_true", "tv_w_model", "bellman_abs", "gap_pos", "gap_neg", "unseen_true", "grad_evals",
       "bok_kl_analytic", "bok_ties"]
@@ -44,23 +44,31 @@ def env_name(cfg: dict) -> str:
     return f"maze{cfg['env_seed']}" if cfg["map"] == "random" else Path(cfg["map"]).stem
 
 
+INFEASIBLE: list[dict] = []   # matched-error targets that could not be built (a result: listed, never dropped silently)
+OUT: Path | None = None        # --out: results namespace other than results/analysis/study/<exp> (e.g. presentation)
+
+
 def load(sweeps: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     runs, cks = [], []
     for sw in sweeps:
         for d, cfg in expand(Path(sw)):
             if not (d / "done").exists():
                 continue
+            if (d / "infeasible.json").exists():
+                INFEASIBLE.append({k: cfg.get(k) for k in KEYS} | dict(run=str(d), sweep=Path(sw).stem,
+                                                                        **json.loads((d / "infeasible.json").read_text())))
+                continue
             m = pd.read_csv(d / "metrics.csv")
             tag = dict(env=env_name(cfg), run=str(d), sweep=Path(sw).stem)
             runs.append(summarize_run(m, P) | {k: cfg.get(k) for k in KEYS} | tag)
             cks.append(m[[c for c in CK if c in m]].assign(**{k: cfg.get(k) for k in KEYS}, **tag))
     if not runs:
-        raise SystemExit(f"no finished runs in {sweeps}")
+        raise SystemExit(f"no finished (feasible) runs in {sweeps}; infeasible: {len(INFEASIBLE)}")
     return pd.DataFrame(runs), pd.concat(cks, ignore_index=True)
 
 
 def outdir(exp: str) -> Path:
-    o = Path("results/analysis/study") / exp
+    o = OUT or Path("results/analysis/study") / exp
     o.mkdir(parents=True, exist_ok=True)
     return o
 
@@ -203,7 +211,7 @@ def show(ax, grid, cells_, v, title, signed=False):
 def analyze_e2(sweeps):
     runs, cks = load(sweeps)
     out = write_base("e2", runs, cks)
-    cov, inj = runs[runs.sweep.str.startswith("e2_coverage")], runs[runs.sweep.str.startswith("e2_inject")]
+    cov, inj = runs[runs.sweep.str.contains("coverage")], runs[runs.sweep.str.contains("inject")]
     if len(cov):
         first, last = (cks[cks.run.isin(cov.run)].groupby("run")[["unseen_true", "gap_pos", "gap_neg", "route",
                                                                        "mass_b"]].agg(f) for f in ("first", "last"))
@@ -744,12 +752,110 @@ def plot_e6():
 
 # ------------------------------------------------------------------
 
+# ------------------------------------------------------------------ presentation M1 (matched-error interventions)
+M1_KEYS = ["pert_delta", "pert_spread", "pert_region", "pert_sign", "pert_support"]
+
+
+def analyze_m1(sweeps):
+    runs, cks = load(sweeps)
+    last = cks.groupby("run")[["route", "mass_b"]].last().rename(columns=lambda c: f"{c}_final")
+    runs = runs.set_index("run").join(last).reset_index()
+    runs["route_B_final"] = (runs.route_final == "B").astype(float)
+    out = write_base("m1", runs, cks)
+    cells(runs, M1_KEYS, out, extra=("delta_max_X", "rel_weighted_error", "mass_b_final", "route_B_final"))
+    pd.DataFrame(INFEASIBLE, columns=[*KEYS, "run", "sweep", "n_X", "n_pool", "capacity", "target_total"]).to_csv(
+        out / "infeasible.csv", index=False)
+    print(f"m1: {runs.run.nunique()} feasible runs, {len(INFEASIBLE)} infeasible targets (infeasible.csv)")
+
+
+def plot_m1():
+    out = outdir("m1")
+    c = pd.read_csv(out / "cells.csv")
+    inf = pd.read_csv(out / "infeasible.csv")
+    c["structure"] = c.pert_spread + "/" + c.pert_region + "/" + c.pert_support
+    ys = [("eps_obs", "max chronological inversion ε*obs"), ("peak_improve", "peak true improvement"),
+          ("max_gap_increase", "max gap growth ΔG"), ("mass_b_final", "final occupancy share on risky route B")]
+    signs = sorted(c.pert_sign.unique())
+    fig, axs = grid_axes(len(signs), len(ys), 3.6, 3.0)
+    for i, sg in enumerate(signs):
+        for j, (y, t) in enumerate(ys):
+            ax = axs[i, j]
+            for k, (st, g) in enumerate(c[c.pert_sign == sg].groupby("structure")):
+                if y in g:
+                    errbar(ax, g, "pert_delta", y, label=st, color=f"C{k}")
+            ax.set(xscale="log", xlabel="matched mean error δ̄", title=f"{sg}: {t}")
+    axs[0, 0].legend(fontsize=6)
+    save(fig, out, "fig1_matched_error", f"infeasible targets (not plotted): {len(inf)}; see infeasible.csv")
+
+
+# ------------------------------------------------------------------ presentation M4 (procedural mazes, held-out N and mazes)
+M4_METRICS = ("eps_obs", "peak_improve", "J_peak", "drawdown", "max_gap_increase")
+
+
+def _validate_m4(job):
+    g, metric, split, i = job
+    return validate_N(g, metric, split, "env_seed", np.random.default_rng([4, i]), P["n_boot_fit"], ALL_FORMS)
+
+
+def analyze_m4(sweeps):
+    sp = yaml.safe_load(Path("configs/presentation/splits.yaml").read_text())["m4"]
+    runs, cks = load(sweeps)
+    out = write_base("m4", runs, cks)
+    cells(runs, ["env_seed", "held_out", "N"], out)
+    tr, ho = runs[~runs.held_out.astype(bool)], runs[runs.held_out.astype(bool)]
+    with ProcessPoolExecutor() as ex:          # Level 1 (N extrapolation): training mazes, maze-cluster bootstrap
+        fits = list(ex.map(_validate_m4, [(tr, m, sp["n_split"], i) for i, m in enumerate(M4_METRICS)]))
+    pd.concat(fits).to_csv(out / "fits_N.csv", index=False)
+    rows = []                                  # Level 5 (new mazes): fit on training mazes at n_split fit+select N only
+    fit_tr = tr[tr.N <= sp["n_split"]["select"]]
+    for metric in M4_METRICS:
+        for form in ALL_FORMS:
+            p = fit_N(form, fit_tr.N.to_numpy(float), fit_tr[metric].to_numpy(float))
+            for (e, n), g in ho.groupby(["env_seed", "N"]):
+                base = fit_tr[fit_tr.N == n][metric].mean()          # baseline: training-maze mean at the same N
+                pred = float(N_FORMS[form][0](float(n), *p)) if p is not None else np.nan
+                rows.append(dict(metric=metric, form=form, env_seed=e, N=n, pred=pred, baseline_same_N=base,
+                                 obs=g[metric].mean(), abs_err=abs(pred - g[metric].mean()),
+                                 baseline_abs_err=abs(base - g[metric].mean()), n_seeds=len(g),
+                                 extrapolated_N=bool(n > sp["n_split"]["select"])))
+    pd.DataFrame(rows).to_csv(out / "heldout_mazes.csv", index=False)
+
+
+def plot_m4():
+    out = outdir("m4")
+    runs, fits = pd.read_csv(out / "runs.csv"), pd.read_csv(out / "fits_N.csv")
+    fig, axs = grid_axes(1, len(M4_METRICS), 3.4, 3.0)
+    for ax, m in zip(axs[0], M4_METRICS):
+        for (e, ho), g in runs.groupby(["env_seed", "held_out"]):
+            t = g.groupby("N")[m].mean()
+            ax.plot(t.index, t.values, lw=0.8, alpha=0.6, color="tab:red" if ho else "tab:gray")
+        t = runs[~runs.held_out.astype(bool)].groupby("N")[m].mean()
+        ax.plot(t.index, t.values, "k-o", ms=3, label="training-maze mean")
+        ax.set(xscale="log", xlabel="N", title=m)
+    axs[0, 0].legend(fontsize=6, title="gray: training mazes, red: held-out mazes", title_fontsize=6)
+    save(fig, out, "fig1_metrics_vs_N")
+    fig, axs = grid_axes(1, len(M4_METRICS), 3.4, 3.0)
+    for ax, m in zip(axs[0], M4_METRICS):
+        g = fits[fits.metric == m]
+        for k, (form, h) in enumerate(g.groupby("form")):
+            ax.errorbar(h.test_N * (1 + 0.03 * k), h.pred, yerr=np.clip([h.pred - h.lo, h.hi - h.pred], 0, None),
+                        fmt="o", ms=3, capsize=2, label=form + (" (chosen)" if h.chosen.any() else ""))
+        o = g.drop_duplicates("test_N")
+        ax.scatter(o.test_N, o.obs, marker="*", s=80, c="k", zorder=3, label="observed (held-out N)")
+        ax.set(xscale="log", xlabel="held-out N", title=m)
+    axs[0, 0].legend(fontsize=5)
+    save(fig, out, "fig2_heldout_N", "fit on N <= fit_max, form chosen at select N, scored at test N only")
+
+
 def main() -> None:
+    global OUT
     p = argparse.ArgumentParser()
     p.add_argument("command", choices=("analyze", "plot", "reeval"))
     p.add_argument("exp")
     p.add_argument("sweeps", nargs="*")
+    p.add_argument("--out", type=Path, help="output dir (default results/analysis/study/EXP)")
     a = p.parse_args()
+    OUT = a.out
     if a.command == "reeval":
         return reeval(a.exp)
     fn = globals()[f"{a.command}_{a.exp}"]

@@ -28,10 +28,12 @@ class FrozenLakeConfig:
     every: int                    # checkpoint interval
     delta_quantiles: list[float]  # logged quantiles of delta (open decision: which is primary)
     mc_episodes: int              # real rollouts for the end-of-run evaluation check
+    model: str = "learned"        # learned (count model) | oracle (perfect-model control: m_hat = true model)
 
     def __post_init__(self) -> None:
         checks = {
             "task must be 'frozenlake'": self.task == "frozenlake",
+            "model in learned/oracle": self.model in ("learned", "oracle"),
             f"fill must be in {FILL_RULES}": self.fill in FILL_RULES,
             "optimizer in pg/bok": self.optimizer in ("pg", "bok"),
             "0 < pi0_eps <= 1": 0 < self.pi0_eps <= 1,
@@ -379,11 +381,23 @@ class TabularConfig:
     steps: int
     every: int
     save_local: bool              # save per-(s, a) occupancy / error / contribution arrays per checkpoint (E2)
+    # condition 'matched' (presentation M1): true T perturbed to a target MEAN error over X = non-absorbing (s, a)
+    pert_delta: float = 0.0       # target mean_X 0.5 ||T_hat - T||_1
+    pert_spread: str = "diffuse"  # diffuse (every pair of the region) | concentrated (pert_frac of X, region-ranked)
+    pert_region: str = "any"      # any | critical (high reference occupancy) | irrelevant (low reference occupancy)
+    pert_sign: str = "optimistic" # optimistic | pessimistic | random, relative to the true optimal value (oracle V*)
+    pert_frac: float = 0.05       # concentrated: share of X perturbed
+    pert_support: str = "true"    # true (mass moved only within the true successor support) | any (impossible
+                                  # transitions allowed: a separately labelled ablation)
 
     def __post_init__(self) -> None:
         _check({
             "task must be 'tabular'": self.task == "tabular",
-            "condition in oracle/fixed/learned/injected": self.condition in ("oracle", "fixed", "learned", "injected"),
+            "condition in oracle/fixed/learned/injected/matched": self.condition in ("oracle", "fixed", "learned",
+                                                                                     "injected", "matched"),
+            "pert_* values": self.pert_spread in ("diffuse", "concentrated") and self.pert_region in (
+                "any", "critical", "irrelevant") and self.pert_sign in ("optimistic", "pessimistic", "random")
+            and self.pert_support in ("true", "any") and 0 <= self.pert_delta <= 1 and 0 < self.pert_frac <= 1,
             "optimizer in pg/pg_kl/bok": self.optimizer in ("pg", "pg_kl", "bok"),
             "reward_model, term_model in known/learned": {self.reward_model, self.term_model} <= {"known", "learned"},
             "reward_on in enter/state": self.reward_on in ("enter", "state"),

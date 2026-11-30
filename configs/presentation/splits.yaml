@@ -1,0 +1,13 @@
+# IMMUTABLE split manifest for the presentation suite (master prompt §34). Written 2026-11-30, BEFORE any of these
+# runs existed. Do not edit after results are seen; a change needs a new file and a note in RESEARCH_DECISIONS.md.
+frozenlake:
+  exploratory: [n_sweep, fill_ablation, safe_horizon, planning]     # Experiment 0: inspected, never confirmatory
+  confirmatory: n_heldout                                           # N {3900, 13000, 42000, 200000}, seeds 1000-1029
+m4:
+  training_mazes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  heldout_mazes: [1000, 1001, 1002, 1003, 1004]                    # Level 5: never used to fit or select
+  n_split: {fit_max: 10000, select: 30000, test: [100000, 300000]}  # Level 1 on training mazes
+sokoban_cnn:
+  pilot_grid: {N: [10000, 50000, 100000], P: [10000, 100000, 1000000]}
+  optional_heldout_N: [30000, 200000]                               # only if runtime permits; scored, never fitted
+  note: the 3x3 pilot is exploratory; no validated neural scaling law is claimed from it

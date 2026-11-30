@@ -1,0 +1,10 @@
+# Presentation M4: procedural mazes. env_seed 0-9 = training mazes (250 primary runs); 1000-1004 = held-out mazes,
+# never used to fit or choose forms (configs/presentation/splits.yaml). Mazes are never selected on outcomes.
+base: configs/study/base.yaml
+results_dir: results/runs
+n_seeds: 5
+set: {map: random, maze_gen: {rows: 12, cols: 12, p_wall: 0.2, p_hazard: 0.1, placement: corners, min_path: 1}, behavior_route: all, ref_route: all}
+held_out: {env_seed: [1000, 1001, 1002, 1003, 1004]}
+grid:
+  env_seed: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 1000, 1001, 1002, 1003, 1004]
+  N: [1000, 3000, 10000, 30000, 100000]
