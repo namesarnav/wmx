@@ -12,6 +12,7 @@ Parallelism:
 A sweep file has: base (config path), results_dir, n_seeds, grid ({field: [values]}), and optionally
   set ({field: value}): overrides applied to every run (e.g. a Task 5 variant),
   held_out ({field: [values]}): a run is held out (config field held_out) if any of its grid values is listed.
+  seed_offset (int): seeds are seed_offset .. seed_offset + n_seeds - 1 (default 0), e.g. fresh seeds for held-out runs.
 A grid key "f1,f2" zips fields: its values are lists [v1, v2] (e.g. env_id,data_dir); the run name uses the scalar
 fields of the zip. Duplicate run names are an error.
 Runs are results_dir/<config dir>/<sweep stem>/<field=value_..._seed=k> (e.g. results/runs/crafter/pilot/...);
@@ -37,11 +38,11 @@ from wmx.train import RUNNERS
 def expand(sweep_path: Path) -> list[tuple[Path, dict]]:
     sw = yaml.safe_load(sweep_path.read_text())
     if not {"base", "results_dir", "n_seeds", "grid"} <= set(sw) <= {"base", "results_dir", "n_seeds", "grid", "set",
-                                                                     "held_out"}:
-        raise ValueError(f"sweep keys must be base, results_dir, n_seeds, grid[, set, held_out]; got {sorted(sw)}")
+                                                                     "held_out", "seed_offset"}:
+        raise ValueError(f"sweep keys must be base, results_dir, n_seeds, grid[, set, held_out, seed_offset]; got {sorted(sw)}")
     base, exp = yaml.safe_load(Path(sw["base"]).read_text()), f"{sweep_path.parent.name}/{sweep_path.stem}"
     runs = []
-    for seed in range(sw["n_seeds"]):
+    for seed in range(sw.get("seed_offset", 0), sw.get("seed_offset", 0) + sw["n_seeds"]):
         for values in itertools.product(*sw["grid"].values()):
             point, name = {}, []
             for k, v in zip(sw["grid"], values):

@@ -205,3 +205,23 @@ VERIFY: `lr` (one value, and E4's per-h values). Check it with the debug sweeps.
 Changed semantics:
 - `wmx.exact.eps_obs` now uses the brief's definition, min(model rise, true drop). Previously it was the true drop
   given any model rise.
+
+## FrozenLake audit (scripts/fl_audit.py, configs/frozenlake/audit.yaml)
+
+Fixed before any audit output was seen. The values are not tuned to the results.
+- `decline_frac` 0.1 and `inversion_frac` 0.05, fractions of the room above π₀ (ceiling − J_true(π₀)). These are the
+  values of the tabular study (configs/study/analysis.yaml), so both studies classify peaks and inversions the same way.
+- `gap_eps` [0.01, 0.05, 0.1], the original q3 thresholds. The gap-growth onset is reported only as a proxy, with a
+  censoring flag. The exploitation onset is the observed true-return decline (`d_decline`).
+- Aggregation: per-seed observed quantities, averaged over seeds, with seed-cluster bootstrap CIs (the same resample for
+  every cell). Pooled fits are kept only to reconcile with the original tables. A fitted form with β ≤ 0 is reported
+  as `no_interior_peak` instead of an infinite d*.
+- Horizon: within one dataset (same N and seed, so identical data), the Spearman ρ of each outcome vs H, 1/(1−γ) and
+  min(H, 1/(1−γ)), then the mean over seeds. Runs that never cross a threshold rank above every crossing run; none is
+  dropped.
+- Held-out: all ten n_sweep N have been inspected, so none is confirmatory. The untouched set is
+  `configs/frozenlake/n_heldout.yaml`: N ∈ {3,900, 13,000, 42,000} (interpolation) and 200,000 (extrapolation), with
+  fresh seeds 1000–1029. The predictors are `interp` (linear in log N between neighbouring trained N) and `loglinear`
+  (y = a + b log N over all trained runs). They are fitted on n_sweep only, and their intervals come from a seed
+  bootstrap. The metrics are J_peak, peak_improve, eps_obs, d_at_max, drawdown_post, and the identified and
+  meaningful shares. The script refuses to score runs that share an N or a seed with the training runs.

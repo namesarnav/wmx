@@ -178,3 +178,26 @@ tmux new -d -s study 'scripts/run/study.sh all 2>&1 | tee logs/study_all.log'   
 
 Results: `results/runs/study/<sweep>/` (raw) and `results/analysis/study/<exp>/` (CSVs and figures). Back up the
 figures with `git add -f results/analysis/study`.
+
+## 11. FrozenLake audit (CPU; after §3)
+
+Re-derives the FrozenLake results from the raw runs into `results/analysis/frozenlake_audit/`. The original
+`results/analysis/frozenlake/` and exploratory-study-0 are never written (their sha256 go into `manifest.json`).
+Settings: `configs/frozenlake/audit.yaml`; decisions: docs/DECISIONS.md "FrozenLake audit".
+
+```bash
+scripts/run/frozenlake.sh audit       # export, reconcile, summarize, horizon, (heldout), plot
+scripts/run/frozenlake.sh verify      # regenerates 6 runs in memory: reproduction, Monte Carlo trajectory KL, best-of-K
+scripts/run/frozenlake.sh n_heldout   # 120 untouched runs (4 new N x seeds 1000-1029)
+scripts/run/frozenlake.sh audit       # again: now scores the held-out predictions
+```
+
+| Output | Content |
+|---|---|
+| `checkpoints.csv.gz`, `configs.csv`, `manifest.json`, `src/` | every checkpoint of every run; resolved configs with git hash and metrics sha256; provenance; metric source files |
+| `reconcile_summary.csv`, `reconcile_diffs.csv`, `conventions.csv` | committed tables vs recomputed (verdict per table); pooled vs per-run vs observed d* and peak |
+| `runs_<sweep>.csv`, `cells_<sweep>.csv` | observed peak, d at peak, drawdown, peak status, eps_obs, inversions, gap onsets with censoring flags; seed-cluster CIs |
+| `horizon_within_dataset.csv`, `horizon_summary.csv` | Spearman ρ of outcomes vs H, 1/(1−γ), min(H, 1/(1−γ)) within each (N, seed) dataset; censored onsets ranked last |
+| `heldout_predictions.csv` | predictions from the inspected N, scored on the untouched runs only |
+| `verify_kl.csv` | reproduction error, d vs Monte Carlo trajectory KL (z-scores), best-of-K selection TV |
+| `fig1`–`fig4` (`.png` + `.json`) | observed metrics vs N, mean curves, within-dataset horizon ρ, held-out predicted vs observed |

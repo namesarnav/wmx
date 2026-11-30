@@ -1,0 +1,10 @@
+# Untouched confirmatory runs for the FrozenLake N-scaling predictions (scripts/fl_audit.py heldout; docs/DECISIONS.md
+# "FrozenLake audit"). Pre-registered before any of these runs existed. Every n_sweep N (500 ... 100000) has been
+# inspected, so none of them is held out. These N lie between the trained N (interpolation) and beyond them (200000,
+# extrapolation). Fresh seeds 1000-1029: the data stream shares nothing with the n_sweep seeds 0-29.
+base: configs/frozenlake/base.yaml
+results_dir: results/runs
+n_seeds: 30
+seed_offset: 1000
+grid:
+  N: [3900, 13000, 42000, 200000]

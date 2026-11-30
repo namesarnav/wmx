@@ -1,0 +1,29 @@
+# FrozenLake audit settings (scripts/fl_audit.py). Fixed BEFORE any audit output was seen; reasons in
+# docs/DECISIONS.md "FrozenLake audit". Values match the tabular study (configs/study/analysis.yaml) where they overlap.
+runs_root: results/runs/frozenlake
+committed: results/analysis/frozenlake          # original analysis: read only, never written
+out: results/analysis/frozenlake_audit
+sweeps: [n_sweep, fill_ablation, safe_horizon, planning, n_heldout]
+x: d_real                  # divergence axis, same as the original analysis (configs/analysis.yaml x_axis)
+decline_frac: 0.1          # peak "identified": true return falls >= 0.1 x (ceiling - J_true(pi0)) after its maximum
+inversion_frac: 0.05       # inversion "meaningful": eps_obs >= 0.05 x (ceiling - J_true(pi0))
+gap_eps: [0.01, 0.05, 0.1] # gap-growth proxy thresholds, same as the original q3 (reported as a proxy only)
+n_boot: 1000               # seed-cluster bootstrap resamples
+heldout:
+  train: n_sweep           # every inspected N
+  test: n_heldout          # untouched (configs/frozenlake/n_heldout.yaml)
+  metrics: [J_peak, peak_improve, eps_obs, d_at_max, drawdown_post, identified, meaningful]
+  # interp: linear in log N between the two neighbouring trained N (interpolation only)
+  # loglinear: y = a + b log N, least squares over all trained runs (interpolation and extrapolation)
+  predictors: [interp, loglinear]
+verify:
+  runs:                    # regenerated in memory; nothing is written into these run dirs
+    - n_sweep/N=500_seed=0
+    - n_sweep/N=9500_seed=0
+    - n_sweep/N=100000_seed=0
+    - planning/optimizer=bok_steps=1048576_N=500_seed=0
+    - planning/optimizer=bok_steps=1048576_N=10000_seed=0
+    - planning/optimizer=bok_steps=1048576_N=50000_seed=0
+  n_mc: 20000              # Monte Carlo episodes per trajectory-KL check
+  bok_K: [2, 8, 32]        # K values whose selection distribution is checked by direct sampling
+  bok_draws: 20000         # sampled best-of-K selections per state
