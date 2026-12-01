@@ -98,7 +98,7 @@ def test_pipeline_end_to_end(tmp_path):
                        "H": 3, "critic_warmup": 1, "ac_steps": 4, "every": 2, "eval_episodes": 2, "val_N": 50,
                        "episode_length": 10})
     df = run(cfg, tmp_path / "run")
-    assert list(df.update) == [0, 2, 4] and df.d_model[0] == 0 and df.d_true[0] == 0
+    assert list(df["update"]) == [0, 2, 4] and df.d_model[0] == 0 and df.d_true[0] == 0
     assert {"gap", "eps_obs_running", "recon_mse", "reward_bias", "val_wm_loss", "P_exact"} <= set(df)
     assert np.load(tmp_path / "run" / "evals.npz")["raw"].shape == (3, 4, 2)
     assert (df.real_env_steps > 0).all() and (tmp_path / "run" / "done").exists()

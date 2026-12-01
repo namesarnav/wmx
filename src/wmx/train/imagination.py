@@ -173,7 +173,7 @@ def run_ac(cfg, run_dir: Path, model, pi0: Actor, sampler: SequenceSampler, make
         raise RuntimeError("frozen world model or pi0 changed during policy optimization")
     df = add_curve_metrics(pd.DataFrame(rows))
     df.to_csv(run_dir / "metrics.csv", index=False)
-    np.savez_compressed(run_dir / "evals.npz", raw=np.stack(raw), updates=df.update.to_numpy(),
+    np.savez_compressed(run_dir / "evals.npz", raw=np.stack(raw), updates=df["update"].to_numpy(),
                         rows=np.array(["ret_true", "ret_model", "kl_true", "kl_model"]))
     (run_dir / "done").touch()
     return df

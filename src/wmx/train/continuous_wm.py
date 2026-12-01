@@ -316,7 +316,7 @@ def run(cfg: ContinuousWMConfig, run_dir: Path) -> pd.DataFrame:
                    behavior=cfg.behavior, **{k: v for k, v in info.items() if k.startswith("val_")},
                    wm_train_s=info["train_s"], wm_epochs=info["epochs"])
     df.to_csv(run_dir / "metrics.csv", index=False)
-    np.savez_compressed(run_dir / "evals.npz", raw=np.stack(raw), updates=df.update.to_numpy(),
+    np.savez_compressed(run_dir / "evals.npz", raw=np.stack(raw), updates=df["update"].to_numpy(),
                         rows=np.array(["ret_true", "ret_model", "kl_true", "kl_model"]))
     torch.save(dict(actor=sac.actor.state_dict(), pi0=pi0.state_dict()), run_dir / "policy_final.pt")
     clock = dict(data_s=data_s, sac_s=t_sac, eval_s=t_eval, total_s=time.perf_counter() - t0,

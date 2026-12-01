@@ -61,9 +61,9 @@ def observed(m: pd.DataFrame, raw: np.ndarray, rng: np.random.Generator, n_boot:
     for _ in range(n_boot):
         i = rng.integers(n, size=n)
         boots.append(eps_obs(raw[:, 0, i].mean(1), raw[:, 1, i].mean(1)))
-    return dict(J0_true=jt[0], J_peak=jt[k], peak_improve=jt[k] - jt[0], d_at_max=d[k], update_at_max=m.update.iloc[k],
+    return dict(J0_true=jt[0], J_peak=jt[k], peak_improve=jt[k] - jt[0], d_at_max=d[k], update_at_max=m["update"].iloc[k],
                 peak_status=status, identified=float(status == "identified"), censored=float(status == "censored"),
-                drawdown_post=post, onset_update=m.update.iloc[onset[0]] if len(onset) else np.nan, eps_obs=e, eps_obs_lo=float(np.percentile(boots, 5)),
+                drawdown_post=post, onset_update=m["update"].iloc[onset[0]] if len(onset) else np.nan, eps_obs=e, eps_obs_lo=float(np.percentile(boots, 5)),
                 eps_obs_rel=e / room if room > 0 else np.nan,
                 meaningful=float(e > 0 and e >= P_STUDY["inversion_frac"] * basis),
                 room_basis="ceiling" if np.isfinite(room) else "observed range",
@@ -191,7 +191,7 @@ def errors(sweeps: list[str], n_levels: int = 64):
                 pushes, dones = torch.as_tensor(push, device=dev).bool(), torch.as_tensor(goal_done, device=dev)
                 rt_ = torch.as_tensor(rt, device=dev, dtype=torch.float)
                 rows.append(dict(run=str(d), sweep=sw, arch=cfg.arch, N=cfg.N, P=cfg.P, H=cfg.H, seed=cfg.seed,
-                                 checkpoint=name, update=int(m.update.iloc[k]), boards_from=dyn, n_boards=len(X),
+                                 checkpoint=name, update=int(m["update"].iloc[k]), boards_from=dyn, n_boards=len(X),
                                  one_step_error=err[ok].float().mean().item(),
                                  error_on_pushes=err[ok & pushes].float().mean().item() if (ok & pushes).any() else np.nan,
                                  error_on_completions=err[ok & dones].float().mean().item() if (ok & dones).any() else np.nan,
@@ -220,8 +220,8 @@ def plot():
         fig, axs = plt.subplots(1, len(cells), figsize=(3.2 * len(cells), 3), squeeze=False, sharey=True)
         for ax, (n, p) in zip(axs[0], cells):
             for s, h in g[(g.N == n) & (g.P == p) & (g.H == g.H.mode()[0])].groupby("run"):
-                ax.plot(h.update, h.J_true, c="tab:blue", lw=0.8)
-                ax.plot(h.update, h.J_model, c="tab:orange", lw=0.8, ls="--")
+                ax.plot(h["update"], h.J_true, c="tab:blue", lw=0.8)
+                ax.plot(h["update"], h.J_model, c="tab:orange", lw=0.8, ls="--")
             ax.set(title=f"{arch} N={n:,} P≈{p:,}", xlabel="policy update (checkpoint)")
         axs[0, 0].set_ylabel("return (solid true, dashed imagined)")
         _save(fig, f"fig1_curves_{arch}")

@@ -365,9 +365,9 @@ def run(cfg: SokobanWMConfig, run_dir: Path) -> pd.DataFrame:
     clock |= dict(ppo_s=t_ppo, eval_s=t_eval, total_s=time.perf_counter() - t0,
                   peak_gpu_mb=torch.cuda.max_memory_allocated() / 2**20 if dev.type == "cuda" else None)
     df.to_csv(run_dir / "metrics.csv", index=False)
-    np.savez_compressed(run_dir / "evals.npz", raw=np.stack(raw), updates=df.update.to_numpy(),
+    np.savez_compressed(run_dir / "evals.npz", raw=np.stack(raw), updates=df["update"].to_numpy(),
                         rows=np.array(["ret_true", "ret_model", "kl_true", "kl_model"]))
-    torch.save(dict(policies=policies, updates=df.update.tolist(), pi0=pi0.state_dict()), run_dir / "policies.pt")
+    torch.save(dict(policies=policies, updates=df["update"].tolist(), pi0=pi0.state_dict()), run_dir / "policies.pt")
     (run_dir / "run.json").write_text(json.dumps(dict(seeds=sd, model=info, levels_seed=cfg.eval_seed, **clock,
                                                       config=asdict(cfg)), indent=1, default=str))
     (run_dir / "done").touch()
