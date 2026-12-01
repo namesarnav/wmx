@@ -25,27 +25,21 @@ there. With a GPU, check `py -c "import torch; print(torch.cuda.is_available())"
 ## 3. Tiers (run in order; say which you completed)
 | Tier | What | Hardware | Commands |
 |---|---|---|---|
-| 0 | gate: tests, debug configs, perfect-model control | CPU (+ any GPU) | README §3 step 0 |
-| 1 | Setting A: Experiment 0 audit + held-out N, exploratory-study-0, study E1–E6 + A2, M1, M2, M4 | CPU | README §3 Setting A |
-| 2 | Setting B: Sokoban CNN + Transformer | GPU | README §3 Setting B |
-| 3 | Setting C: SAC references, Pendulum, Hopper (C1–C5), HalfCheetah (optional) | GPU | README §3 Setting C |
-| 4 | Setting D: Crafter (DreamerV3 data, pilot, gate, D1/D2/D4) | GPU | README §3 Setting D |
-| 5 | analysis, figures, tables, status | CPU | `scripts/run/analyze_all.sh`; `scripts/run/status.sh` |
-
-**The Crafter pilot gate is pre-registered.** On `PILOT FAIL`, do not run the Crafter grids; report the per-seed lines.
+| 0 | tests, then `scripts/run/study.sh all debug` and `scripts/run/sokoban.sh debug` | CPU + one GPU | README §3 |
+| 1 | Maze: study E1–E6, A2, M1, M2, M4, M4 large N, exploratory-study-0 controls | CPU | README §3 Maze |
+| 2 | Sokoban with Qwen: screen, pilot, errors, analyze | GPU (≥ 24 GB for 1.5B) | README §3 Sokoban |
+| 3 | analysis, figures, tables, status | CPU | `scripts/run/analyze_all.sh`; `scripts/run/status.sh` |
 
 ## 4. Checks to report (do not try to fix them)
 | Where | Check |
 |---|---|
-| every run | ends with `done`. Integrity failures (in `<run>/failed`): `frozen world model or pi0 changed`, `evaluation did not step the real environment`, `a checkpoint beats the true optimum`, `gap decomposition off by …`, `oracle: true and imagined returns differ`, `already holds a run with a different config` |
-| every neural run | `d_true` and `d_model` are 0 at update 0 and finite afterwards (`metrics.csv`) |
-| FrozenLake oracle, study E1 oracle | `final_gap` = 0 (imagined = true) |
-| study E3 / M4 / FrozenLake held-out | the CV-chosen form's held-out `abs_err` and interval coverage (`fits.csv`, `fits_N.csv`, `heldout_predictions.csv`) |
+| every run | ends with `done`. Integrity failures (in `<run>/failed`): `frozen world model or pi0 changed`, `evaluation did not step the real environment`, `a checkpoint beats the true optimum`, `gap decomposition off by …`, `already holds a run with a different config` |
+| every Sokoban run | `d_true` and `d_model` are 0 at update 0 and finite afterwards (`metrics.csv`) |
+| study E1 oracle, M1 controls | `final_gap` = 0 (imagined = true) |
+| study E3 / M4 | the CV-chosen form's held-out `abs_err` and interval coverage (`fits.csv`, `fits_N.csv`) |
 | study E4 | no `WARNING: bound violated` |
-| Sokoban | `rate_invalid` at the first checkpoint; `val_board_acc` per P |
-| Hopper | `val_cont_err`, `onpolicy_rmse` and `reward_bias` at the first and last checkpoints (`results/analysis/continuous/hopper/runs.csv`) |
-| Crafter | `scripts/run/crafter.sh gate`; `val_*` losses per size |
-| scaling | `results/analysis/scaling/predictive_summary.csv`: chosen model vs `baseline_constant` per response; `level6_architecture.csv` |
+| Sokoban | `val_board_acc`, `val_unparseable` per N and model; `rate_invalid` and `rate_unparseable` at the first checkpoint; `total_s` of the screen run |
+| scaling | `results/analysis/scaling/predictive_summary.csv`: chosen model vs `baseline_constant` per response |
 
 Inspect one run: `py scripts/plot_run.py <run_dir> true` writes `curve_d_true.png` in that run directory.
 

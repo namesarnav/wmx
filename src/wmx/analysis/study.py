@@ -1,4 +1,4 @@
-"""Analysis library for study E1-E6 (docs/METRICS.md "Study analysis"). Pure functions; scripts/study.py does I/O.
+"""Analysis library for study E1-E6 (docs/STUDY.md). Pure functions; scripts/study.py does I/O.
 
 Per-run summary (one optimisation run = one unit; checkpoints are never treated as independent):
   peak        k = first argmax of J_true. status: identified (J_true falls after k by >= thr), censored (k = last

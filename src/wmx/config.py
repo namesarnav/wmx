@@ -13,7 +13,7 @@ def _check(checks: dict[str, bool]) -> None:
 
 @dataclass(frozen=True)
 class TabularConfig:
-    """Exact tabular pipeline on the maze family (src/wmx/train/tabular.py; docs/METRICS.md 'Exact tabular';
+    """Exact tabular pipeline on the maze family (src/wmx/train/tabular.py; docs/STUDY.md;
     exploratory-study-0 and study E1-E6)."""
     task: str                     # "tabular"
     exp: str

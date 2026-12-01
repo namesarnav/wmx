@@ -1,5 +1,5 @@
 """Sokoban: a small pure-Python engine whose state is the text board, so the real env, the text world model
-and the policy share one representation. Own implementation (docs/DECISIONS.md): gym-sokoban targets old gym, and we
+and the policy share one representation. Own implementation: gym-sokoban targets old gym, and we
 need to load arbitrary boards (true next state of an imagined board, for delta).
 
 Board: rows joined by '\\n'; '#' wall, ' ' floor, '.' goal, '$' box, '*' box on goal, '@' player, '+' player on goal.

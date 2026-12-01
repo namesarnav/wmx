@@ -17,11 +17,11 @@ h = 1/(1−γ)) and data coverage, and do the fitted relationships predict held-
 | ε*obs | max over checkpoint pairs i < j of [min(J_model(j) − J_model(i), J_true(i) − J_true(j))]₊ (chronological inversion) |
 | peak | first maximum of J_true in checkpoint order; a maximum at the last checkpoint is censored |
 | drawdown | running maximum of J_true minus J_true; onset = first checkpoint where it exceeds the decline threshold (censored if never) |
-| J̃ | (J − J(π₀)) / (J_ref − J(π₀)), J_ref independently defined (optimum, reward bound or true-simulator SAC); never the retrospective best |
+| J̃ | (J − J(π₀)) / (J_ref − J(π₀)), J_ref independently defined (exact optimum for the maze, BFS-solver return for Sokoban); never the retrospective best |
 
 ## 3. Variables
-- **Independent:** N (nested datasets from one fixed behaviour policy), P (exact parameter count; per member for
-  ensembles), d (optimisation progress), H (rollout / imagination horizon) and h (discount), estimator structure
+- **Independent:** N (nested datasets from one fixed behaviour policy), P (exact parameter count; for Qwen the
+  base model's), d (optimisation progress), H (rollout / imagination horizon) and h (discount), estimator structure
   (tabular prior), error structure (matched perturbations) and coverage (route mixture p_B).
 - **Dependent (analysed separately, never interchanged):** G, ΔG, ε*obs, peak true improvement, d at an identified
   peak, post-peak drawdown, onset; plus model diagnostics (validation loss, multi-step error, disagreement, invalid
@@ -42,10 +42,10 @@ h = 1/(1−γ)) and data coverage, and do the fitted relationships predict held-
 Each block: question · hypothesis · intervention · controls · measurements · supporting evidence · rejecting
 evidence · confounds.
 
-### Setting A — exact tabular (FrozenLake, two-route maze, procedural mazes)
+### Maze — exact tabular world model (two-route maze, FrozenLake-layout maze, procedural mazes)
 - **A1 data (study E3, M4).** Does exploitation shrink with N? H1: ε*obs and ΔG decrease with N with a stable
   functional form. Intervention: N on nested data. Controls: π₀, behaviour, map. Measurements: all responses, exact.
-  Support: a CV-selected form predicts untouched N (E3 test N, M4 300k, FrozenLake held-out N) inside its intervals.
+  Support: a CV-selected form predicts untouched N (E3 test N, M4 300k) inside its intervals.
   Reject: held-out errors no better than the constant baseline, or non-monotone behaviour with N. Confounds: coverage
   changes with N; small-N priors dominate.
 - **A2 estimator structure (study a2).** Does the estimator's prior (strength, mean) change exploitation at fixed N?
@@ -62,30 +62,19 @@ evidence · confounds.
   it? Support: ordered ε*obs across matched conditions; decreasing with p_B. Reject: no ordering. Confounds:
   infeasible targets (recorded, not dropped); impossible transitions (separate ablation only).
 
-### Setting B — Sokoban, CNN and Transformer, PPO in the frozen model
-- **B1/B2 data × capacity.** H1/H2: ε*obs and ΔG decrease with N and P; the joint form is additive or
-  multiplicative. Support: held-out N (and P) predicted within intervals. Reject: capacity effects vanish once epochs
-  are matched, or reverse. Confound: fixed step budget under-trains large P (validation loss logged).
-- **B3 optimisation:** checkpoint sequence; level-4 extrapolation. **B4 horizon:** H ∈ {5, 10, 20, 50}.
-- **B5 error structure:** invalid-board rates, push / completion errors, unseen-board occupancy on policy boards.
-  Confound: invalid boards are kept (`continue`), so rates and returns interact.
-- **Architecture (level 6):** CNN vs Transformer at matched P: zero-shot, shared-exponent and specific fits compared
-  on held-out runs; overlapping intervals are not evidence of a common exponent.
-
-### Setting C — Pendulum, Hopper, HalfCheetah; ensemble + SAC on synthetic data only
-- **C1 data / C2 per-member capacity / C4 rollout horizon:** as above; ensemble size fixed in C1–C4.
-- **C3 optimisation:** progressive SAC updates (checkpoint sequence).
-- **C5 error structure:** on the policy's own true states: one-step error, signed reward bias and the share of
-  over-estimates, continuation bias (Hopper), disagreement (epistemic) and predicted σ (aleatoric), distance to the
-  dataset support; ablations: ensemble size and deterministic mean prediction.
-  Confounds: SAC's entropy objective (returns are reported without entropy); termination learned (Hopper).
-
-### Setting D — Crafter, RSSM + imagination actor-critic
-- **D1 data / D2 capacity / D4 imagination horizon:** as above. **D3:** checkpoint sequence.
-- **D5:** latent shift TV(prior, posterior) on real histories, signed reward error (all steps and achievement-unlock
-  steps), reconstruction MSE, continuation bias. Latent errors are never presented as transition TV.
-  Confounds: the offline data comes from one online DreamerV3 run (a mixture over training time); achievements are
-  logged separately from the return.
+### Sokoban — Qwen text world model (LoRA), PPO in the frozen model
+- **Data × capacity (pilot).** H1: ε*obs and ΔG decrease with N; with only two capacity points (Qwen2.5 0.5B, 1.5B) P
+  is compared, not fitted. Intervention: N on nested data, base model size. Support: exploitation above the evaluation
+  noise floor at small N that shrinks with N, with held-out N predicted inside its intervals. Reject: ε*obs at the noise
+  floor everywhere, or no ordering in N. Confounds: fixed step budget (epochs differ across N); a pretrained model brings
+  prior knowledge, so "data" is fine-tuning data, not all the model has seen.
+- **Optimisation:** the checkpoint sequence inside every run; level-4 extrapolation (early checkpoints → later).
+- **Error structure:** on the policy's own boards, one-step error, error on box pushes and completions, false
+  completions, unparseable and invalid generations, and occupancy of boards never seen in the data
+  (`scripts/run/sokoban.sh errors`). Confound: invalid boards are kept (`continue`), so rates and returns interact.
+- **Prior result (CNN / Transformer pilot, removed code):** models above 97 % one-step accuracy gave ε*obs at the noise
+  floor (≈ 0.15–0.2, measured by a near-perfect model); only a failed small model showed strong exploitation. This is
+  why the Qwen grid uses small N.
 
 ## 6. Statistical design and scaling analysis (scripts/scaling.py)
 - Candidates: constant, power, power + floor, exponential, logarithmic, saturating, broken power law, quadratic in
@@ -96,20 +85,19 @@ evidence · confounds.
   (environment, then seed). Metrics: MAE, RMSE, out-of-sample R² against the training mean, coverage, width.
   Baselines: constant, data-only, capacity-only, validation-loss regression.
 - Held-out levels: 1 data, 2 capacity, 3 joint configurations (sweep `held_out` flags), 4 optimisation (early
-  checkpoints → later), 5 environments (held-out mazes, M4 / E6), 6 architecture (zero-shot vs shared exponent vs
-  specific).
+  checkpoints → later), 5 environments (held-out mazes, M4 / E6).
 - Normalisation and collapse: explicit J_ref; invalid denominators reported. Predictive collapse estimates α from
   training runs only; peak-normalised curves are descriptive.
 
 ## 7. Interpretation rules
 - A high in-sample fit is not a scaling law; only held-out prediction counts.
 - Non-exploiting runs and censored peaks / onsets stay in every analysis (counted in figure 9).
-- Experiment 0 is exploratory; its configurations are never used as untouched validation.
+- Pilot grids are exploratory; their configurations are never used as untouched validation.
 
 ## 8. Known limitations
-- Nothing has been executed; runtimes, feasibility and every numerical result are unknown.
+- The Qwen Sokoban setting has not been run; its runtimes and feasibility are unknown (the screen run measures them).
 - Neural evaluations are Monte Carlo (finite episodes); ε*obs is a maximum over noisy checkpoints and biased upward
   (`eps_obs_p5` is the conservative bootstrap estimate).
-- Fixed training budgets confound capacity with under-training at large P.
-- Crafter data is not from a single fixed behaviour policy (see §5, Setting D).
+- Fixed training budgets confound capacity with under-training at large P, and N with epochs.
+- Sokoban has two capacity points (0.5B, 1.5B); no capacity exponent can be fitted from them.
 - Pilot grids are small: joint and interaction forms will often be refused as under-identified.

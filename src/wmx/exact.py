@@ -1,4 +1,4 @@
-"""Exact tabular quantities for the tabular pipeline (docs/METRICS.md, docs/STUDY.md). Torch float64, so the model return
+"""Exact tabular quantities for the tabular pipeline (docs/METHODOLOGY.md, docs/STUDY.md). Torch float64, so the model return
 is differentiable for exact policy gradient. Terminal states are absorbing with value 0; returns are gamma-discounted.
 
   J(pi)  = mu0 . V,  V = (I - gamma P_pi)^-1 r_pi                 (rows of terminal states zeroed)
@@ -6,7 +6,7 @@ is differentiable for exact policy gradient. Terminal states are absorbing with 
            truncated sum; terminal states masked. rho(s, a) = n(s) pi(a|s) (state-action occupancy).
   d      = sqrt( sum_s n(s) KL(pi(.|s) || pi0(.|s)) )             (RL; visits under the true or the learned model)
 
-Trajectory KL (docs/METRICS.md "Exact tabular"). Stopped process in a model M: s_0 ~ mu0; at each t the episode stops
+Trajectory KL (docs/METHODOLOGY.md §2). Stopped process in a model M: s_0 ~ mu0; at each t the episode stops
 if s_t is terminal, or t = H (time limit), or, independently of everything, w.p. 1 - gamma_KL (geometric stopping;
 gamma_KL = 1 means none); otherwise a_t ~ pi(.|s_t), s_{t+1} ~ T(.|s_t, a_t). Both trajectory laws use the same M, so
 the dynamics cancel and KL(P_pi || P_pi0) = E_pi sum_{t<tau} KL(pi||pi0)(s_t) = sum_s n(s) KL(s) with n computed with

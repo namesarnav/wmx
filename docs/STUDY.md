@@ -2,7 +2,7 @@
 
 All runs use `task: tabular` (`src/wmx/train/tabular.py`) through `scripts/sweep.py`. Configs are in `configs/study/`;
 analysis and figures come from `scripts/study.py`, with settings in `configs/study/analysis.yaml`. Commands are in
-README §3 (Setting A). E7–E10 of the earlier plan are superseded by Settings B–D of the master prompt (docs/METHODOLOGY.md).
+README §3 (Maze).
 
 The exploratory study is kept as **exploratory-study-0**: `configs/exploratory-study-0/`,
 `results/runs/exploratory-study-0/`, `results/analysis/exploratory-study-0/`.
@@ -48,7 +48,7 @@ The exploratory study is kept as **exploratory-study-0**: `configs/exploratory-s
     - `bok_kl_analytic` = log K − (K−1)/K is the KL of the *selection distribution over candidates*. It is valid
       only when the scores have no ties: check `bok_ties` = 1.
     - It is not a trajectory KL. `d_true` and `d_model` give the exact trajectory KL of the selected policy.
-- **Logged per checkpoint:** everything listed in docs/METRICS.md "Exact tabular", plus:
+- **Logged per checkpoint:** the quantities of docs/METHODOLOGY.md §2, plus:
   - `gap_pos` / `gap_neg`: optimistic and pessimistic parts of the model-occupancy gap decomposition;
   - `route` and `mass_a` / `mass_b`: greedy route and true occupancy share on each route (labelled maps).
 - **Logged per run:**
