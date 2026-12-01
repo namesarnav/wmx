@@ -14,4 +14,4 @@ dirs=$(for d in $A/study/e3 $A/study/e4 $A/study/e6 $A/study/a2 $A/presentation/
                 $A/continuous/pendulum $A/continuous/hopper $A/continuous/halfcheetah $A/crafter; do
          [[ -f $d/runs.csv ]] && echo $d; done; true)
 if [[ -n $dirs ]]; then py scripts/scaling.py fit $dirs; else echo "no analysis dirs with runs.csv yet"; fi
-for c in plot tables compute status; do py scripts/scaling.py $c; done
+for c in compute status plot tables; do py scripts/scaling.py $c; done

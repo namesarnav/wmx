@@ -12,7 +12,7 @@ Parallelism:
                       task per (N, size, seed) cell running H = 5, 15, 50: the world model is trained once and reused.
   --max-concurrent J  at most J SLURM array tasks running at once
 A sweep file has: base (config path), results_dir, n_seeds, grid ({field: [values]}), and optionally
-  set ({field: value}): overrides applied to every run (e.g. a Task 5 variant),
+  set ({field: value}): overrides applied to every run (e.g. a variant of the base config),
   held_out ({field: [values]}): a run is held out (config field held_out) if any of its grid values is listed.
   seed_offset (int): seeds are seed_offset .. seed_offset + n_seeds - 1 (default 0), e.g. fresh seeds for held-out runs.
 A grid key "f1,f2" zips fields: its values are lists [v1, v2] (e.g. env_id,data_dir); the run name uses the scalar

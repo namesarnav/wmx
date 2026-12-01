@@ -73,11 +73,6 @@ def categorical_kl(p: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
     return (p * (p.clamp(min=1e-30).log() - q.log())).sum(-1)
 
 
-def d_from_kl(kl_sums: torch.Tensor) -> float:
-    """d = sqrt( E_traj [ sum_t KL(pi||pi0)(s_t) ] ) from per-trajectory KL sums (n,)."""
-    return kl_sums.mean().clamp(min=0).sqrt().item()
-
-
 def categorical_tv(p: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
     """Mean over latents of 0.5 ||p_i - q_i||_1. p, q: (..., S, K) -> (...,). Crafter delta proxy (DECISIONS.md)."""
     return 0.5 * (p - q).abs().sum(-1).mean(-1)

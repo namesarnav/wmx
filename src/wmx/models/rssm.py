@@ -2,8 +2,8 @@
 
 RSSM: h_t = GRU(h_{t-1}, [z_{t-1}, a_{t-1}]); prior p(z_t | h_t); posterior q(z_t | h_t, e_t), e_t = enc(o_t).
 z_t is `stoch` categoricals with `classes` classes each (straight-through sampling, unimix).
-Heads on feat_t = [h_t, z_t]: observation decoder (MSE on pixels or symlog(vector)), reward (two-hot over symlog bins),
-continue (Bernoulli). Images (64, 64, 3) use a CNN encoder/decoder, vectors an MLP.
+Heads on feat_t = [h_t, z_t]: observation decoder (MSE on pixels), reward (two-hot over symlog bins),
+continue (Bernoulli). Images (64, 64, 3) use a CNN encoder/decoder.
 Frozen-model interface (used by train/imagination.py): the state is feat = [h, z]. Deviations: docs/DECISIONS.md.
 """
 import torch
@@ -96,26 +96,15 @@ class Decoder(nn.Module):
         return self.net(x).permute(0, 2, 3, 1).reshape(*lead, 64, 64, 3)
 
 
-class VecEncoder(nn.Module):
-    """(..., O) float -> (..., hidden): MLP on symlog(obs)."""
-
-    def __init__(self, obs_dim: int, hidden: int):
-        super().__init__()
-        self.net, self.out_dim = mlp(obs_dim, hidden, hidden, 2), hidden
-
-    def forward(self, obs: torch.Tensor) -> torch.Tensor:
-        return self.net(symlog(obs))
-
-
 def obs_target(obs: torch.Tensor) -> torch.Tensor:
-    """Decoder target: pixels in [-0.5, 0.5] for uint8 images, symlog for float vectors."""
-    return obs.float() / 255 - 0.5 if obs.dtype == torch.uint8 else symlog(obs)
+    """Decoder target: pixels in [-0.5, 0.5]."""
+    return obs.float() / 255 - 0.5
 
 
 class WorldModel(nn.Module):
     def __init__(self, dims: tuple[int, int, int], obs_shape: tuple[int, ...], act_dim: int, stoch: int, classes: int,
                  unimix: float, kl_free: float, kl_dyn: float, kl_rep: float):
-        """dims = (deter, hidden, cnn depth) e.g. SIZES[size]; depth is unused for vector observations."""
+        """dims = (deter, hidden, cnn depth) e.g. SIZES[size]; obs_shape must be (64, 64, 3)."""
 
         super().__init__()
 
@@ -126,10 +115,7 @@ class WorldModel(nn.Module):
         self.hidden, self.kl = hidden, (kl_free, kl_dyn, kl_rep)
         self.feat_dim = self.state_dim = deter + stoch * classes
 
-        if len(obs_shape) == 3:
-            self.encoder, self.decoder = Encoder(depth), Decoder(self.feat_dim, depth)
-        else:
-            self.encoder, self.decoder = VecEncoder(obs_shape[0], hidden), mlp(self.feat_dim, hidden, obs_shape[0], 2)
+        self.encoder, self.decoder = Encoder(depth), Decoder(self.feat_dim, depth)   # (64, 64, 3) images
         
         self.img_in = nn.Sequential(nn.Linear(stoch * classes + act_dim, hidden), nn.LayerNorm(hidden), nn.SiLU())
         self.gru = nn.GRUCell(hidden, deter)
@@ -236,10 +222,3 @@ class WorldModel(nn.Module):
         h, prior = self.img_step(s[:, :self.deter], s[:, self.deter:], a_vec)
         s = torch.cat([h, self.sample(prior)], -1)
         return s, self.reward(s), self.cont(s)
-
-    def one_step_pred(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:
-        """Vector obs only: prediction of obs_t (t >= 1) from the filtered state at t-1 and a_{t-1}, using the prior
-        mode. Returns (B, T-1, O) in raw obs units."""
-        feat, _, prior = self.observe(batch["obs"], batch["prev_action"], batch["is_first"])
-        z = F.one_hot(prior.argmax(-1), self.classes).flatten(-2).float()
-        return symexp(self.decoder(torch.cat([feat[..., :self.deter], z], -1)))[:, 1:]
