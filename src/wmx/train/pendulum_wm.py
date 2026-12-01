@@ -29,7 +29,7 @@ from wmx.envs.vector import VectorEnv
 from wmx.exact import eps_obs
 from wmx.models.ensemble import Ensemble
 from wmx.policies.actor_critic import GaussianActor
-from wmx.policies.baselines import SAC
+from wmx.policies.sac import SAC
 from wmx.utils import checksum, file_lock, get_device, start_run
 
 
@@ -48,7 +48,7 @@ def stream(cfg: PendulumWMConfig, seed: int, n: int, tag: str) -> dict[str, np.n
     path = Path(cfg.data_cache_dir) / f"{tag}_{cfg.env_id}_seed={seed}_n={n}_{_key(cfg.episode_length, cfg.behavior)}.npz"
     with file_lock(path):
         if not path.exists():
-            env, rng = VectorEnv(cfg.env_id, {}, cfg.episode_length, 0.0, False, None, seed), np.random.default_rng(seed)
+            env, rng = VectorEnv(cfg.env_id, {}, cfg.episode_length, seed), np.random.default_rng(seed)
             out = {k: [] for k in ("obs", "a", "r", "obs2", "terminated", "truncated", "episode", "t")}
             ep = 0
             while len(out["a"]) < n:
@@ -140,7 +140,7 @@ def model_step(ens, obs, a, cfg):
 
 @torch.no_grad()
 def evaluate(actor, pi0, ens, cfg, dev) -> dict:
-    envs = [VectorEnv(cfg.env_id, {}, cfg.episode_length, 0.0, False, None, cfg.eval_seed + i) for i in range(cfg.n_eval)]
+    envs = [VectorEnv(cfg.env_id, {}, cfg.episode_length, cfg.eval_seed + i) for i in range(cfg.n_eval)]
     o0 = torch.as_tensor(np.stack([e.reset() for e in envs]), device=dev)
     out = {}
     o, ret, kl = o0.clone(), np.zeros(cfg.n_eval), torch.zeros(cfg.n_eval, device=dev)

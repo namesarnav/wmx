@@ -15,10 +15,10 @@ if [[ -n ${SIF:-} ]]; then
     [[ -d env/venv ]] || python -m venv env/venv
     export VIRTUAL_ENV=$PWD/env/venv POETRY_VIRTUALENVS_CREATE=false
     env/poetry/bin/poetry check --lock || env/poetry/bin/poetry lock   # stale lock: re-resolve
-    env/poetry/bin/poetry install'
+    env/poetry/bin/poetry install --all-extras'
 else
   poetry env use python3.11
   poetry lock
-  poetry install
+  poetry install --all-extras
 fi
 py -m pytest -q -p no:cacheprovider

@@ -88,18 +88,14 @@ def lambda_return(r: torch.Tensor, c: torch.Tensor, v: torch.Tensor, gamma: floa
 
 
 @torch.no_grad()
-def imagine(model, actor: Actor, s: torch.Tensor, H: int, mopo: float) -> tuple[torch.Tensor, ...]:
-    """Roll actor for H steps in the frozen model from s (B, S). With mopo > 0 the reward is MOPO-penalized:
-    r~ = r - mopo * u(s, a) (Yu et al. 2020; model must define `uncertainty`).
+def imagine(model, actor: Actor, s: torch.Tensor, H: int) -> tuple[torch.Tensor, ...]:
+    """Roll actor for H steps in the frozen model from s (B, S).
     Returns states (H+1, B, S), actions (H, B[, A]), rewards (H, B), continues (H, B)."""
     states, acts, rs, cs = [s], [], [], []
     for _ in range(H):
         a = actor(s).sample()
         v = actor.to_vec(a)
-        s2, r, c = model.step(s, v)
-        if mopo > 0:
-            r = r - mopo * model.uncertainty(s, v)
-        s = s2
+        s, r, c = model.step(s, v)
         states.append(s), acts.append(a), rs.append(r), cs.append(c)
     return torch.stack(states), torch.stack(acts), torch.stack(rs), torch.stack(cs)
 
@@ -108,8 +104,8 @@ class ImaginationAC:
     """Actor-critic updates on imagined rollouts only. The world model is never updated here."""
 
     def __init__(self, model, actor: Actor, hidden: int, gamma: float, lam: float, entropy: float, actor_lr: float,
-                 critic_lr: float, slow_decay: float, grad_clip: float, mopo: float):
-        self.model, self.actor, self.mopo = model, actor, mopo
+                 critic_lr: float, slow_decay: float, grad_clip: float):
+        self.model, self.actor = model, actor
         device = next(actor.parameters()).device
         self.critic = Critic(model.state_dim, hidden).to(device)
         self.slow = copy.deepcopy(self.critic).requires_grad_(False)
@@ -122,7 +118,7 @@ class ImaginationAC:
         """s (B, S): posterior start states from data (MBPO-style branching); cont0 (B,) their continue flags.
         Critic: two-hot CE to lambda-returns + slow critic, weighted by w_t = P(alive at t).
         Actor: REINFORCE, loss = -E[w (adv * log pi(a|s) + entropy * H[pi(.|s)])], adv = (R - v) / max(1, scale)."""
-        states, acts, r, c = imagine(self.model, self.actor, s, H, self.mopo)
+        states, acts, r, c = imagine(self.model, self.actor, s, H)
         with torch.no_grad():
             v = self.slow.value(states)                                           # (H+1, B)
             R = lambda_return(r, c, v, self.gamma, self.lam)                      # (H, B)

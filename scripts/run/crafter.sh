@@ -5,7 +5,6 @@
 #   pilot    Task 2a: 2 seeds, size s, N=100K, H=15; then run `gate`
 #   gate     pilot pass/fail rule (exit 0 = PASS). Do not run `grid` unless it passes.
 #   grid     Task 2b: 240 runs, one task per (N, size, seed) cell running H = 5, 15, 50 (--group 3)
-#   iql      IQL baseline on the same data and budgets
 #   list     progress of the grid
 source "$(dirname "$0")/_common.sh"
 case ${1:-} in
@@ -20,7 +19,6 @@ case ${1:-} in
   pilot) sweep configs/crafter/pilot.yaml gpu ;;
   gate)  py scripts/pilot_gate.py results/runs/crafter/pilot ;;
   grid)  sweep configs/crafter/grid.yaml gpu --group 3 ;;
-  iql)   sweep configs/baselines/iql_crafter.yaml gpu ;;
   list)  py scripts/sweep.py configs/crafter/grid.yaml --list --group 3 ;;
   *) usage ;;
 esac

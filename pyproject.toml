@@ -1,32 +1,27 @@
 [project]
 name = "wmx"
 version = "0.1.0"
-description = "This project explores world model policy exploitations"
+description = "How Far Can You Trust a Dream? Scaling laws for world-model exploitation"
 readme = "README.md"
 authors = [
     { name = "Arnav Verma", email = "arnavverma522@gmail.com" }
 ]
 requires-python = ">=3.11,<3.12"
+# core: tabular (Setting A), Sokoban (B), Pendulum (C), analysis. Extras: MuJoCo (Hopper, HalfCheetah), Crafter (D).
 dependencies = [
   "torch>=2.5",
   "numpy>=1.26",
-  "gymnasium[mujoco]>=1.0",
+  "gymnasium>=1.0",
   "pyyaml>=6.0",
-  "crafter>=1.8",
-  "minari[hf]>=0.5",        # VERIFY: extra needed to download the Farama datasets
-  "gym-pusht>=0.1",
-  "transformers>=4.45",     # Qwen2.5 text world model
-  "accelerate",
-  "wandb",
   "pandas",
   "pyarrow",
   "scipy",
   "matplotlib",
-  "tqdm",
 ]
 
-[project.scripts]
-world-model-exploitation = "wmx:main"
+[project.optional-dependencies]
+mujoco = ["gymnasium[mujoco]>=1.0"]
+crafter = ["crafter>=1.8"]
 
 [build-system]
 requires = ["poetry-core>=2.0"]

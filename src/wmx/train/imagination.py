@@ -1,8 +1,5 @@
-"""Generic per-run pipeline (CONTEXT.md §4) for learned world models with the frozen-model interface
-(docs/ARCHITECTURE.md): model training + BC (cached), evaluation in imagination and in the real env, and the two
-optimizers (imagination actor-critic, CEM/MPPI planning). train/crafter.py and train/vector.py build the pieces.
-
-`cfg` is a CrafterConfig or VectorConfig; only the fields shared by both are read here.
+"""Per-run pipeline for latent world models with the frozen-model interface (Setting D, Crafter): model training +
+behaviour cloning (cached), evaluation in imagination and in the real env, imagination actor-critic.
 """
 import copy
 import hashlib
@@ -151,13 +148,13 @@ def finish(run_dir: Path, rows: list[dict], model, pi0: Actor, frozen: str) -> p
 
 
 def run_ac(cfg, run_dir: Path, model, pi0: Actor, sampler: SequenceSampler, obs0: torch.Tensor, make_env: Callable,
-           rng: np.random.Generator, device: torch.device, info: dict, hidden: int, mopo: float) -> pd.DataFrame:
+           rng: np.random.Generator, device: torch.device, info: dict, hidden: int) -> pd.DataFrame:
     """pi <- pi0 (identical weights, so d = 0 at step 0), then actor-critic in imagination only, far past the usual
     stopping point; one row per checkpoint, written as we go."""
     frozen = checksum(*model.parameters(), *pi0.parameters())
     pi = copy.deepcopy(pi0).requires_grad_(True).train()
     ac = ImaginationAC(model, pi, hidden, cfg.gamma, cfg.lam, cfg.entropy, cfg.actor_lr, cfg.critic_lr, cfg.slow_decay,
-                       cfg.grad_clip, mopo)
+                       cfg.grad_clip)
     rows, logs = [], {}
     for step in range(cfg.ac_steps + 1):
         if step % cfg.every == 0 or step == cfg.ac_steps:

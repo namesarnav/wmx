@@ -28,7 +28,7 @@ def load_decisions(path: str | Path) -> dict:
 
 def load_runs(root: str | Path) -> pd.DataFrame:
     """All completed runs (with a `done` file) under root: metrics rows + columns run, cell, and every config field
-    not already in metrics (e.g. gamma, fill, sticky)."""
+    not already in metrics (e.g. gamma, fill)."""
     frames = []
     for f in sorted(Path(root).rglob("metrics.csv")):
         if not (f.parent / "done").exists():
@@ -113,9 +113,8 @@ def cell_summary(runs: list[pd.DataFrame], D: dict, rng: np.random.Generator) ->
         lo, hi = bootstrap_ci(runs, lambda rs, k=k: stats(rs)[k], D["n_boot"], rng)
         est[f"{k}_lo"], est[f"{k}_hi"] = lo, hi
     first = runs[0].iloc[0]
-    meta = {c: first[c] for c in ("N", "M", "H", "held_out", "arch", "params", "mopo_lambda", "optimizer", "env_id",
-                                  "holdout_error", "gamma", "fill", "sticky", "sparse_reward", "friction", "size",
-                                  "kl_coef") if c in first}
+    meta = {c: first[c] for c in ("N", "M", "H", "held_out", "optimizer", "env_id", "gamma", "fill", "size", "kl_coef")
+            if c in first}
     return dict(form=form, n_seeds=len(runs), **meta, **est)
 
 

@@ -69,7 +69,7 @@ def test_world_model_loss_actor_init_and_freeze(tmp_path):
     assert s2.shape == s.shape and r.shape == c.shape == (12,)
 
     frozen = checksum(*wm.parameters(), *pi0.parameters())
-    ac = ImaginationAC(wm, pi, wm.hidden, 0.997, 0.95, 3e-4, 1e-3, 1e-3, 0.98, 1000.0, mopo=0.0)
+    ac = ImaginationAC(wm, pi, wm.hidden, 0.997, 0.95, 3e-4, 1e-3, 1e-3, 0.98, 1000.0)
     ac.update(s, batch["cont"].flatten(), H=3, train_actor=True)
     assert checksum(*wm.parameters(), *pi0.parameters()) == frozen
     assert (kl_divergence(pi(s), pi0(s)) > 0).any()  # pi moved

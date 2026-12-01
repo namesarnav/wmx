@@ -1,13 +1,10 @@
-"""Task 6 analysis: tables and one canonical figure per research question, from results files only.
-Usage: python scripts/analyze.py COMMAND RUNS_DIR [RUNS_DIR ...] [--iql DIR] [--ceiling DIR] [--decisions YAML]
-  q1            per-run fits of both forms + goodness of fit; curves vs d with reference lines   (Q1)
-  q2            cell d*, peak, gap, alpha, beta with bootstrap CIs; joint scaling law in N, M, H fitted on
-                non-held-out cells; extrapolation error on held-out cells                         (Q2)
-  q3            onset of exploitation vs sqrt(eps/delta), H, 1/(1-gamma)                          (Q3)
-  q4            d* and beta per variant (one or more ablation sweep dirs)                         (Q4)
-  disagreement  ensemble-disagreement onset vs d*                                                 (secondary)
-  mopo          alpha, beta, d* vs MOPO lambda
-  arch          matched comparisons: equal parameters (bars) and equal held-out one-step error (scatter)
+"""Experiment 0 (FrozenLake) analysis, kept so its committed tables can be regenerated (scripts/fl_audit.py
+reconcile). Also used for the Crafter grid. Results files only.
+Usage: python scripts/analyze.py COMMAND RUNS_DIR [RUNS_DIR ...] [--decisions YAML]
+  q1  per-run fits of both forms + goodness of fit; curves vs d with reference lines
+  q2  cell d*, peak, gap, alpha, beta with bootstrap CIs; joint law in N, M, H on non-held-out cells
+  q3  onset of exploitation vs sqrt(eps/delta), H, 1/(1-gamma)
+  q4  d* and beta per variant (one or more sweep dirs)
 Outputs land in results/analysis/<runs dir relative to results/runs>/.
 """
 import argparse
@@ -26,10 +23,9 @@ from scipy.stats import spearmanr
 from wmx.analysis.fits import FORMS, form_curve, loglinear_fit, loglinear_predict
 from wmx.analysis.summary import curve, load_decisions, load_runs, run_summary, summarize_cells
 
-MATCH = ("env_id", "N", "sticky", "sparse_reward", "friction")   # columns that pair a baseline with a cell
 QUANTITIES = ("d_star", "peak", "gap", "alpha", "beta")
 FACTORS = ("N", "M", "H")
-OPT = {"pg": "RL", "bok": "BoK", "grpo": "GRPO", "plan": "CEM"}
+OPT = {"pg": "RL", "bok": "BoK"}
 MARKERS = "osD^v<>ph*"
 META: dict = {}   # written next to every figure as <figure>.json (set in main)
 
@@ -78,26 +74,13 @@ def out_dir(root: Path) -> Path:
     return d
 
 
-def baseline(cell: pd.DataFrame, base: pd.DataFrame | None, how: str) -> float:
-    """Mean over matching baseline runs of their final (IQL) or best (ceiling) true return; nan if none."""
-    if base is None:
-        return np.nan
-    for c in MATCH:
-        if c in base and c in cell:
-            base = base[base[c].astype(str) == str(cell[c].iloc[0])]
-    per_run = base.groupby("run").true_return.agg("last" if how == "final" else "max")
-    return float(per_run.mean()) if len(per_run) else np.nan
-
-
-def reference_lines(ax, cell: pd.DataFrame, D: dict, iql: pd.DataFrame | None, ceil: pd.DataFrame | None) -> None:
-    """CONTEXT.md §4 reference lines in improvement-over-pi0 units: pi0 (0), IQL, true-simulator ceiling."""
+def reference_lines(ax, cell: pd.DataFrame, D: dict) -> None:
+    """Reference lines in improvement-over-pi0 units: pi0 (0) and the true optimum (ceiling_return) when logged."""
     pi0 = cell.groupby("run").true_return.first().mean()
-    scale = (cell.ceiling_return.iloc[0] - pi0) if D["normalize"] else 1.0
-    ceiling = cell.ceiling_return.iloc[0] if "ceiling_return" in cell else baseline(cell, ceil, "max")
     ax.axhline(0, ls=":", c="gray", label="π₀")
-    for v, ls, lab in ((baseline(cell, iql, "final"), "-.", "IQL"), (ceiling, "--", "ceiling")):
-        if np.isfinite(v):
-            ax.axhline((v - pi0) / scale, ls=ls, c="k", lw=0.8, label=lab)
+    if "ceiling_return" in cell:
+        scale = (cell.ceiling_return.iloc[0] - pi0) if D["normalize"] else 1.0
+        ax.axhline((cell.ceiling_return.iloc[0] - pi0) / scale, ls="--", c="k", lw=0.8, label="ceiling")
 
 
 def grid(n: int, sharey: bool = False) -> tuple[plt.Figure, np.ndarray]:
@@ -125,7 +108,7 @@ def imagined(run: pd.DataFrame, D: dict) -> np.ndarray:
     return y / (run.ceiling_return.iloc[0] - run.true_return.iloc[0]) if D["normalize"] else y
 
 
-def q1(df, D, out, iql, ceil):
+def q1(df, D, out):
     rows = [dict(run=r, cell=g.cell.iloc[0], **run_summary(g, D)) for r, g in df.groupby("run")]
     fits = pd.DataFrame(rows)
     fits.to_csv(out / "q1_fits.csv", index=False)
@@ -142,7 +125,7 @@ def q1(df, D, out, iql, ceil):
         for f in FORMS:
             s = fits[fits.cell == c][[f"{f}_alpha", f"{f}_beta"]].mean()
             ax.plot(xs, form_curve(f, xs, *s), label={"rl": "d(α−β log d)", "bon": "d(α−βd)"}[f])
-        reference_lines(ax, g, D, iql, ceil)
+        reference_lines(ax, g, D)
         ax.set(title=title(g), xlabel=D["x_axis"], ylabel="return improvement over π₀")
     axes[0].legend(fontsize=7)
     save(fig, out / "q1_forms.png")
@@ -226,54 +209,10 @@ def q4(dfs, D, out):
     bars(cells, ["d_star", "beta"], out / "q4_mechanisms.png", "variant")
 
 
-def disagreement(df, D, out):
-    rows = pd.DataFrame([dict(run=r, **run_summary(g, D)) for r, g in df.groupby("run")])
-    if "disagreement_onset" not in rows:
-        raise SystemExit("no ensemble_disagreement in these runs (ensemble arch only)")
-    rows.to_csv(out / "disagreement.csv", index=False)
-    ok = rows[np.isfinite(rows.disagreement_onset) & np.isfinite(rows.d_star)]
-    fig, ax = plt.subplots(figsize=(4, 3.5))
-    ax.scatter(ok.disagreement_onset, ok.d_star, s=8)
-    lim = [0, max(ok.d_star.max(), ok.disagreement_onset.max())]
-    ax.plot(lim, lim, ls=":", c="gray")
-    ax.set(xlabel="disagreement onset (d)", ylabel="d*", title=f"Spearman ρ = {spearmanr(ok.disagreement_onset, ok.d_star)[0]:.2f}")
-    save(fig, out / "disagreement.png")
-
-
-def mopo(df, D, out):
-    cells = summarize_cells(df, D).sort_values("mopo_lambda")
-    cells.to_csv(out / "mopo.csv", index=False)
-    fig, axes = grid(4)
-    for ax, k in zip(axes, ("alpha", "beta", "d_star", "peak")):
-        for env, g in cells.groupby("env_id"):
-            err = np.abs(g[[f"{k}_lo", f"{k}_hi"]].to_numpy(float).T - g[k].to_numpy(float))
-            ax.errorbar(g.mopo_lambda, g[k], yerr=err, marker="o", capsize=2, label=env)
-        ax.set(xlabel="MOPO λ", ylabel=k, xscale="symlog", xlim=(0, None))
-    axes[0].legend(fontsize=7)
-    save(fig, out / "mopo.png")
-
-
-def arch(df, D, out):
-    cells = summarize_cells(df, D)
-    cells.to_csv(out / "arch.csv", index=False)
-    cells["label"] = cells.env_id + " N=" + cells.N.astype(str) + " P=" + cells.params.astype(str) + " " + cells.arch
-    bars(cells.sort_values("label"), ["d_star", "peak"], out / "arch_equal_params.png", "label")
-    fig, axes = grid(cells.env_id.nunique())
-    for ax, (env, g) in zip(axes, cells.groupby("env_id")):
-        for a, h in g.groupby("arch"):
-            ax.errorbar(h.holdout_error, h.d_star, yerr=np.abs(h[["d_star_lo", "d_star_hi"]].to_numpy(float).T - h.d_star.to_numpy(float)),
-                        marker="o", ls="none", capsize=2, label=a)
-        ax.set(xscale="log", xlabel="held-out one-step error", ylabel="d*", title=env)
-    axes[0].legend(fontsize=7)
-    save(fig, out / "arch_equal_error.png")
-
-
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("command", choices=("q1", "q2", "q3", "q4", "disagreement", "mopo", "arch"))
+    p.add_argument("command", choices=("q1", "q2", "q3", "q4"))
     p.add_argument("runs", nargs="+", type=Path)
-    p.add_argument("--iql", type=Path, help="baseline runs dir (IQL), for the q1 reference line")
-    p.add_argument("--ceiling", type=Path, help="baseline runs dir (SAC/PPO), for the q1 reference line")
     p.add_argument("--decisions", default="configs/analysis.yaml")
     a = p.parse_args()
     D, out = load_decisions(a.decisions), out_dir(a.runs[0])
@@ -284,8 +223,8 @@ def main() -> None:
     df = load_runs(a.runs[0])
     META.update(meta([df], a.decisions))
     if a.command == "q1":
-        return q1(df, D, out, *(load_runs(b) if b else None for b in (a.iql, a.ceiling)))
-    {"q2": q2, "q3": q3, "disagreement": disagreement, "mopo": mopo, "arch": arch}[a.command](df, D, out)
+        return q1(df, D, out)
+    {"q2": q2, "q3": q3}[a.command](df, D, out)
 
 
 if __name__ == "__main__":

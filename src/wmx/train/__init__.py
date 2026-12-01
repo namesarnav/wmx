@@ -1,5 +1,4 @@
-from wmx.train import baselines, crafter, frozenlake, pendulum_wm, sokoban, sokoban_wm, tabular, vector
+from wmx.train import baselines, crafter, frozenlake, pendulum_wm, sokoban_wm, tabular
 
-RUNNERS = {"frozenlake": frozenlake.run, "crafter": crafter.run, "vector": vector.run, "sac": baselines.run_sac,
-           "ppo": baselines.run_ppo, "iql": baselines.run_iql, "sokoban": sokoban.run, "tabular": tabular.run,
+RUNNERS = {"frozenlake": frozenlake.run, "crafter": crafter.run, "sac": baselines.run_sac, "tabular": tabular.run,
            "sokoban_wm": sokoban_wm.run, "pendulum_wm": pendulum_wm.run}

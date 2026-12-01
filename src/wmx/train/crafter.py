@@ -37,4 +37,4 @@ def run(cfg: CrafterConfig, run_dir: Path) -> pd.DataFrame:
     obs0 = torch.as_tensor(np.asarray(ds["obs"][[s for s, _ in episodes[: cfg.imag_starts]]]), device=device)
     info = dict(N=cfg.N, M=n_params(wm), H=cfg.H, size=cfg.size, held_out=cfg.held_out)
     return run_ac(cfg, run_dir, wm, pi0, sampler, obs0, lambda s: CrafterEnv(s, cfg.episode_length), rng, device,
-                  info, hidden=wm.hidden, mopo=0.0)
+                  info, hidden=wm.hidden)

@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from world-model-exploitation!")
+"""How Far Can You Trust a Dream? Scaling laws for world-model exploitation."""

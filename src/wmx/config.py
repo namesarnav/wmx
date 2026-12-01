@@ -114,106 +114,15 @@ def _check(checks: dict[str, bool]) -> None:
 
 
 @dataclass(frozen=True)
-class EnvFields:
-    """The real environment (envs/vector.make_env). env_id 'crafter' selects Crafter (other env fields unused)."""
-    env_id: str                   # gymnasium id, e.g. HalfCheetah-v5, CartPole-v1, gym_pusht/PushT-v0, or crafter
-    env_kwargs: dict              # passed to gym.make, e.g. {terminate_when_unhealthy: false}
-    episode_length: int           # time limit; also caps imagined episodes
-    sticky: float                 # sticky-action probability (Task 5)
-    sparse_reward: bool           # reward 1 only at the time limit (Task 5, CartPole)
-    friction: float | None        # Push-T friction (Task 5), null = env default
-
-    def env_checks(self) -> dict[str, bool]:
-        return {"0 <= sticky < 1": 0 <= self.sticky < 1, "episode_length > 0": self.episode_length > 0}
-
-
-ARCHS = ("ensemble", "rssm", "tdmpc2")
-
-
-@dataclass(frozen=True)
-class VectorConfig(EnvFields):
-    """Task 3 (MuJoCo) and Task 5 (ablations): vector-observation world models, imagination AC or CEM/MPPI."""
-    task: str                     # "vector"
-    exp: str
-    seed: int
-    held_out: bool
-    device: str
-    data_dir: str
-    model_cache_dir: str
-    N: int                        # offline transitions for training
-    holdout: int                  # transitions from other episodes for the held-out one-step error
-    arch: str                     # ensemble | rssm | tdmpc2
-    params: int                   # target parameter count; the width is the smallest reaching it (equal-params match)
-    layers: int                   # ensemble MLP depth
-    members: int                  # ensemble size
-    stoch: int                    # rssm
-    classes: int                  # rssm
-    latent_unimix: float          # rssm
-    kl_free: float                # rssm
-    kl_dyn: float                 # rssm
-    kl_rep: float                 # rssm
-    latent: int                   # tdmpc2 latent dim (multiple of 8)
-    num_q: int                    # tdmpc2 Q-ensemble size
-    wm_steps: int
-    wm_lr: float
-    batch: int
-    seq_len: int                  # >= 2 (ensemble), >= 3 (tdmpc2)
-    grad_clip: float
-    pi0_eps: float                # pi0 smoothing: min std (continuous) or uniform mix (discrete) (open decision)
-    max_std: float                # Gaussian actor max std
-    bc_steps: int
-    bc_lr: float
-    optimizer: str                # ac | plan (CEM if plan_temperature == 0, else MPPI)
-    mopo_lambda: float            # MOPO penalty r - lambda u(s, a); ensemble only, 0 = off
-    ac_hidden: int
-    H: int                        # imagination / planning horizon
-    gamma: float                  # open decision
-    lam: float
-    entropy: float                # open decision
-    actor_lr: float
-    critic_lr: float
-    slow_decay: float
-    critic_warmup: int
-    ac_steps: int
-    every: int
-    plan_iters: list[int]         # planner iterations, one row each (0 = pi0)
-    plan_pop: int
-    plan_elites: int
-    plan_temperature: float
-    eval_episodes: int
-    imag_starts: int
-    delta_quantiles: list[float]
-
-    def __post_init__(self) -> None:
-        _check(self.env_checks() | {
-            "task must be 'vector'": self.task == "vector",
-            f"arch in {ARCHS}": self.arch in ARCHS,
-            "optimizer in ac/plan": self.optimizer in ("ac", "plan"),
-            "mopo_lambda >= 0 and only for ensemble": self.mopo_lambda == 0 or (self.mopo_lambda > 0 and
-                                                                                 self.arch == "ensemble"),
-            "device in auto/cpu/mps/cuda": self.device in ("auto", "cpu", "mps", "cuda"),
-            "0 < pi0_eps < max_std": 0 < self.pi0_eps < self.max_std,
-            "seq_len >= 3": self.seq_len >= 3,
-            "0 < gamma <= 1, 0 <= lam <= 1, 0 <= slow_decay < 1": 0 < self.gamma <= 1 and 0 <= self.lam <= 1
-            and 0 <= self.slow_decay < 1,
-            "0 <= critic_warmup <= ac_steps": 0 <= self.critic_warmup <= self.ac_steps,
-            "0 < plan_elites <= plan_pop, plan_iters >= 0": 0 < self.plan_elites <= self.plan_pop
-            and all(i >= 0 for i in self.plan_iters) and self.plan_temperature >= 0,
-            "positive sizes/steps": min(self.N, self.holdout, self.params, self.layers, self.members, self.stoch,
-                                        self.classes, self.latent, self.num_q, self.wm_steps, self.batch, self.bc_steps,
-                                        self.ac_hidden, self.H, self.ac_steps, self.every, self.eval_episodes,
-                                        self.imag_starts) > 0,
-            "delta_quantiles in (0, 1]": len(self.delta_quantiles) > 0 and all(0 < q <= 1 for q in self.delta_quantiles),
-        })
-
-
-@dataclass(frozen=True)
-class SACConfig(EnvFields):
-    """True-simulator RL ceiling for continuous actions (Haarnoja et al. 2018)."""
+class SACConfig:
+    """True-simulator SAC (train/baselines.py): reference return J_ref and pretrained behaviour policies."""
     task: str                     # "sac"
     exp: str
     seed: int
     device: str
+    env_id: str                   # gymnasium id, e.g. Hopper-v5
+    env_kwargs: dict              # passed to gym.make
+    episode_length: int           # time limit
     steps: int                    # env steps
     start_steps: int              # uniform-random actions before learning
     buffer: int
@@ -226,116 +135,8 @@ class SACConfig(EnvFields):
     eval_episodes: int
 
     def __post_init__(self) -> None:
-        _check(self.env_checks() | {"task must be 'sac'": self.task == "sac", "0 < tau <= 1": 0 < self.tau <= 1,
-                                    "start_steps < steps": 0 <= self.start_steps < self.steps})
-
-
-@dataclass(frozen=True)
-class PPOConfig(EnvFields):
-    """True-simulator RL ceiling for discrete actions (Schulman et al. 2017)."""
-    task: str                     # "ppo"
-    exp: str
-    seed: int
-    device: str
-    steps: int                    # env steps
-    rollout: int                  # env steps per update
-    epochs: int
-    minibatch: int
-    lr: float
-    hidden: int
-    gamma: float
-    lam: float                    # GAE
-    clip: float
-    entropy: float
-    eval_every: int
-    eval_episodes: int
-
-    def __post_init__(self) -> None:
-        _check(self.env_checks() | {"task must be 'ppo'": self.task == "ppo",
-                                    "minibatch <= rollout": 0 < self.minibatch <= self.rollout})
-
-
-@dataclass(frozen=True)
-class IQLConfig(EnvFields):
-    """Model-free offline baseline on the same data (Kostrikov et al. 2022)."""
-    task: str                     # "iql"
-    exp: str
-    seed: int
-    device: str
-    data_dir: str
-    N: int
-    steps: int
-    batch: int
-    lr: float
-    hidden: int
-    depth: int                    # CNN depth for image obs (Crafter)
-    gamma: float
-    tau: float                    # Q-target EMA rate
-    expectile: float
-    beta: float                   # AWR inverse temperature
-    pi_eps: float                 # actor smoothing (min std / uniform mix)
-    eval_every: int
-    eval_episodes: int
-
-    def __post_init__(self) -> None:
-        _check(self.env_checks() | {"task must be 'iql'": self.task == "iql",
-                                    "0.5 <= expectile < 1": 0.5 <= self.expectile < 1})
-
-
-@dataclass(frozen=True)
-class SokobanConfig:
-    """Task 4: Sokoban with a fine-tuned Qwen text world model; best-of-K or GRPO over a board-MLP policy."""
-    task: str                     # "sokoban"
-    exp: str
-    seed: int
-    device: str
-    size: int                     # board side incl. walls
-    n_boxes: int
-    reverse_steps: int            # level generator difficulty
-    episode_length: int
-    N: int                        # offline transitions
-    data_eps: float               # random-action prob of the (optimal) data policy
-    model_name: str               # Hugging Face id of the base LM
-    model_cache_dir: str
-    wm_steps: int
-    wm_lr: float
-    wm_batch: int
-    temperature: float            # WM sampling temperature (1.0 = the model's own distribution)
-    gen_batch: int                # generation chunk size
-    pi0_eps: float                # pi0 smoothing (open decision)
-    hidden: int
-    bc_steps: int
-    bc_lr: float
-    optimizer: str                # bok | grpo
-    K_values: list[int]           # bok: one row per K
-    starts: int                   # evaluation start levels (fixed per run)
-    H: int                        # grpo: imagined steps per rollout from dataset boards
-    group: int                    # grpo: G rollouts per start board
-    batch_starts: int             # grpo: start boards per update
-    updates: int
-    lr: float
-    clip: float
-    kl_coef: float                # KL(pi || pi0) penalty; 0 lets d grow freely (CONTEXT.md Task 4)
-    ppo_epochs: int
-    every: int
-    delta_pairs: int              # (board, action) pairs per checkpoint for delta
-    delta_quantiles: list[float]
-
-    def __post_init__(self) -> None:
-        _check({
-            "task must be 'sokoban'": self.task == "sokoban",
-            "optimizer in bok/grpo": self.optimizer in ("bok", "grpo"),
-            "0 < pi0_eps < 1, 0 <= data_eps <= 1": 0 < self.pi0_eps < 1 and 0 <= self.data_eps <= 1,
-            "kl_coef >= 0, 0 < clip < 1": self.kl_coef >= 0 and 0 < self.clip < 1,
-            "K_values >= 1": len(self.K_values) > 0 and min(self.K_values) >= 1,
-            "group >= 2": self.group >= 2,
-            "size >= 4": self.size >= 4,
-            "positive sizes/steps": min(self.n_boxes, self.episode_length, self.N, self.wm_steps, self.wm_batch,
-                                        self.gen_batch, self.hidden, self.bc_steps, self.starts, self.H,
-                                        self.batch_starts, self.updates, self.ppo_epochs, self.every,
-                                        self.delta_pairs) > 0,
-            "delta_quantiles in (0, 1]": len(self.delta_quantiles) > 0 and all(0 < q <= 1 for q in self.delta_quantiles),
-        })
+        _check({"task must be 'sac'": self.task == "sac", "0 < tau <= 1": 0 < self.tau <= 1,
+                "start_steps < steps": 0 <= self.start_steps < self.steps, "episode_length > 0": self.episode_length > 0})
 
 
 @dataclass(frozen=True)
@@ -538,11 +339,9 @@ class PendulumWMConfig:
                                       self.n_eval) > 0})
 
 
-Config = (FrozenLakeConfig | CrafterConfig | VectorConfig | SACConfig | PPOConfig | IQLConfig | SokobanConfig
-          | TabularConfig | SokobanWMConfig | PendulumWMConfig)
-CONFIGS = {"frozenlake": FrozenLakeConfig, "crafter": CrafterConfig, "vector": VectorConfig, "sac": SACConfig,
-           "ppo": PPOConfig, "iql": IQLConfig, "sokoban": SokobanConfig, "tabular": TabularConfig,
+CONFIGS = {"frozenlake": FrozenLakeConfig, "crafter": CrafterConfig, "sac": SACConfig, "tabular": TabularConfig,
            "sokoban_wm": SokobanWMConfig, "pendulum_wm": PendulumWMConfig}
+Config = FrozenLakeConfig | CrafterConfig | SACConfig | TabularConfig | SokobanWMConfig | PendulumWMConfig
 
 
 def make_config(d: dict) -> Config:
