@@ -54,6 +54,7 @@ def observed(m: pd.DataFrame, raw: np.ndarray, rng: np.random.Generator, n_boot:
     k = int(np.argmax(jt))
     post = jt[k] - jt[k:].min()
     status = "censored" if k == len(jt) - 1 else "identified" if post >= thr else "unidentified"
+    onset = np.flatnonzero(np.maximum.accumulate(jt) - jt >= thr)          # exploitation onset (NaN: not observed)
     e = eps_obs(jt, jm)
     n = raw.shape[-1]
     boots = []
@@ -62,7 +63,7 @@ def observed(m: pd.DataFrame, raw: np.ndarray, rng: np.random.Generator, n_boot:
         boots.append(eps_obs(raw[:, 0, i].mean(1), raw[:, 1, i].mean(1)))
     return dict(J0_true=jt[0], J_peak=jt[k], peak_improve=jt[k] - jt[0], d_at_max=d[k], update_at_max=m.update.iloc[k],
                 peak_status=status, identified=float(status == "identified"), censored=float(status == "censored"),
-                drawdown_post=post, eps_obs=e, eps_obs_lo=float(np.percentile(boots, 5)),
+                drawdown_post=post, onset_update=m.update.iloc[onset[0]] if len(onset) else np.nan, eps_obs=e, eps_obs_lo=float(np.percentile(boots, 5)),
                 eps_obs_rel=e / room if room > 0 else np.nan,
                 meaningful=float(e > 0 and e >= P_STUDY["inversion_frac"] * basis),
                 room_basis="ceiling" if np.isfinite(room) else "observed range",
