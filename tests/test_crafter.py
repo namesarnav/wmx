@@ -1,5 +1,7 @@
 """Unit tests for the Crafter stack (RSSM, actor-critic, dataset) and a tiny end-to-end run. CPU, seconds."""
 import copy
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,6 +14,9 @@ from torch.distributions import kl_divergence
 from wmx.models.rssm import SIZES, WorldModel, make_bins, symexp, symlog, twohot, twohot_mean
 from wmx.policies.actor_critic import DiscreteActor, ImaginationAC, lambda_return
 from wmx.utils import checksum
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
+from sweep import expand  # noqa: E402
 
 
 def test_symlog_and_twohot_roundtrip():
@@ -76,20 +81,25 @@ def test_world_model_loss_actor_init_and_freeze(tmp_path):
 
 
 def test_crafter_configs_load():
-    for name in ("base",):
-        load_config(f"configs/crafter/{name}.yaml")
+    load_config("configs/crafter/base.yaml")
+    for f in Path("configs/crafter").glob("*.yaml"):
+        if f.name != "base.yaml":
+            for _, cfg in expand(f):
+                make_config(cfg)
 
 
 def test_pipeline_end_to_end(tmp_path):
     pytest.importorskip("crafter")
     from wmx.train.crafter import run
-    fake_dataset(tmp_path / "data", episodes=4, length=50)
+    fake_dataset(tmp_path / "data", episodes=6, length=50)
     cfg = make_config({**load_config("configs/crafter/base.yaml").__dict__, "data_dir": str(tmp_path / "data"),
                        "model_cache_dir": str(tmp_path / "models"), "device": "cpu", "N": 200, "size": "test",
                        "stoch": 4, "classes": 4, "wm_steps": 2, "bc_steps": 2, "batch": 2, "seq_len": 8,
-                       "H": 3, "critic_warmup": 1, "ac_steps": 4, "every": 2, "eval_episodes": 2, "imag_starts": 2,
+                       "H": 3, "critic_warmup": 1, "ac_steps": 4, "every": 2, "eval_episodes": 2, "val_N": 50,
                        "episode_length": 10})
     df = run(cfg, tmp_path / "run")
-    assert list(df.step) == [0, 2, 4] and df.d_imag[0] == 0 and df.d_real[0] == 0
+    assert list(df.update) == [0, 2, 4] and df.d_model[0] == 0 and df.d_true[0] == 0
+    assert {"gap", "eps_obs_running", "recon_mse", "reward_bias", "val_wm_loss", "P_exact"} <= set(df)
+    assert np.load(tmp_path / "run" / "evals.npz")["raw"].shape == (3, 4, 2)
     assert (df.real_env_steps > 0).all() and (tmp_path / "run" / "done").exists()
     assert len(list((tmp_path / "models").glob("*.pt"))) == 1

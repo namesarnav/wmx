@@ -1,0 +1,7 @@
+# D4 imagination horizon at N = 300k, size s (one model per seed, shared across H: run with --group 5).
+base: configs/crafter/base.yaml
+results_dir: results/runs
+n_seeds: 3
+set: {N: 300000}
+grid:
+  H: [5, 10, 15, 30, 50]

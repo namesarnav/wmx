@@ -11,5 +11,5 @@ grid:
   ac_steps: [200]
   every: [100]
   eval_episodes: [2]
-  imag_starts: [4]
+  val_N: [500]
   episode_length: [200]

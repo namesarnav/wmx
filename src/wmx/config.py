@@ -57,7 +57,8 @@ class CrafterConfig:
     device: str                   # "auto" | "cpu" | "mps" | "cuda"
     data_dir: str                 # converted offline dataset (scripts/convert_dreamer_replay.py)
     model_cache_dir: str          # trained world models / pi0 shared across H (keyed by their config)
-    N: int                        # offline transitions
+    N: int                        # offline transitions (training budget)
+    val_N: int                    # held-out steps from other episodes (world-model validation)
     size: str                     # world-model size, key of models.rssm.SIZES
     stoch: int                    # categorical latents
     classes: int                  # classes per latent
@@ -83,8 +84,8 @@ class CrafterConfig:
     critic_warmup: int            # AC steps training only the critic before the actor moves
     ac_steps: int                 # far past the usual stopping point
     every: int                    # checkpoint interval (AC steps)
-    eval_episodes: int            # real episodes per checkpoint
-    imag_starts: int              # imagined episodes per checkpoint (from real first frames)
+    eval_episodes: int            # real and imagined episodes per checkpoint, from the same initial worlds
+    eval_seed: int                # first Crafter seed of the fixed evaluation worlds
     episode_length: int           # Crafter time limit; also the imagined-episode cap
     delta_quantiles: list[float]
 
@@ -99,7 +100,7 @@ class CrafterConfig:
             "0 <= critic_warmup <= ac_steps": 0 <= self.critic_warmup <= self.ac_steps,
             "positive sizes/steps": min(self.N, self.stoch, self.classes, self.wm_steps, self.batch, self.seq_len,
                                         self.bc_steps, self.H, self.ac_steps, self.every, self.eval_episodes,
-                                        self.imag_starts, self.episode_length) > 0,
+                                        self.val_N, self.episode_length) > 0,
             "delta_quantiles in (0, 1]": len(self.delta_quantiles) > 0 and all(0 < q <= 1 for q in self.delta_quantiles),
         }
         failed = [k for k, ok in checks.items() if not ok]

@@ -1,5 +1,5 @@
 """Experiment 0 (FrozenLake) analysis, kept so its committed tables can be regenerated (scripts/fl_audit.py
-reconcile). Also used for the Crafter grid. Results files only.
+reconcile). Results files only.
 Usage: python scripts/analyze.py COMMAND RUNS_DIR [RUNS_DIR ...] [--decisions YAML]
   q1  per-run fits of both forms + goodness of fit; curves vs d with reference lines
   q2  cell d*, peak, gap, alpha, beta with bootstrap CIs; joint law in N, M, H on non-held-out cells

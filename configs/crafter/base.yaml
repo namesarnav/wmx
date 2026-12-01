@@ -6,6 +6,7 @@ device: auto              # auto -> cuda, then mps, then cpu
 data_dir: data/crafter    # from scripts/convert_dreamer_replay.py
 model_cache_dir: results/models/crafter
 N: 100000
+val_N: 20000              # held-out steps from other episodes (validation); dataset needs >= max N + val_N steps
 size: s                   # test | xs | s | m | l  (models/rssm.py SIZES)
 # --- world model (DreamerV3 values) ---
 stoch: 32
@@ -35,7 +36,7 @@ slow_decay: 0.98
 critic_warmup: 1000
 ac_steps: 1000000          # VERIFY: far enough past the true-return peak (pilot decides)
 every: 2000
-eval_episodes: 16
-imag_starts: 64
+eval_episodes: 16         # real AND imagined episodes per checkpoint, same initial worlds
+eval_seed: 777000
 episode_length: 10000     # Crafter default; also caps imagined episodes
 delta_quantiles: [0.5, 0.9, 0.95, 0.99]  # TODO(Arnav): decide which is primary
