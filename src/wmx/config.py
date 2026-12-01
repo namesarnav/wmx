@@ -4,140 +4,11 @@ from pathlib import Path
 
 import yaml
 
-from wmx.models.rssm import SIZES
-from wmx.models.tabular import FILL_RULES
-
-
-@dataclass(frozen=True)
-class FrozenLakeConfig:
-    task: str                     # "frozenlake"
-    exp: str                      # experiment name (sweep file stem)
-    seed: int
-    map_name: str                 # "8x8"
-    slippery: bool
-    N: int                        # offline transitions
-    data_eps: float               # random-action prob of the data policy
-    data_vi_gamma: float          # discount used only to compute the optimal data policy
-    fill: str                     # unseen (s,a) fill rule, one of FILL_RULES
-    pi0_eps: float                # pi0 smoothing (open decision, CONTEXT.md §3.5)
-    gamma: float                  # discount of the optimized/evaluated return (open decision)
-    H: int                        # episode horizon; <= env time limit
-    optimizer: str                # "pg" (exact policy gradient) | "bok" (best-of-K planning arm)
-    lr: float                     # SGD step size of exact PG (unused by bok)
-    steps: int                    # PG steps (run far past the true-return peak); bok: max K, rows at K = 1, 2, 4, ...
-    every: int                    # checkpoint interval
-    delta_quantiles: list[float]  # logged quantiles of delta (open decision: which is primary)
-    mc_episodes: int              # real rollouts for the end-of-run evaluation check
-    model: str = "learned"        # learned (count model) | oracle (perfect-model control: m_hat = true model)
-
-    def __post_init__(self) -> None:
-        checks = {
-            "task must be 'frozenlake'": self.task == "frozenlake",
-            "model in learned/oracle": self.model in ("learned", "oracle"),
-            f"fill must be in {FILL_RULES}": self.fill in FILL_RULES,
-            "optimizer in pg/bok": self.optimizer in ("pg", "bok"),
-            "0 < pi0_eps <= 1": 0 < self.pi0_eps <= 1,
-            "0 <= data_eps <= 1": 0 <= self.data_eps <= 1,
-            "0 < gamma <= 1 and 0 < data_vi_gamma < 1": 0 < self.gamma <= 1 and 0 < self.data_vi_gamma < 1,
-            "N, H, lr, steps, every, mc_episodes > 0": min(self.N, self.H, self.lr, self.steps, self.every,
-                                                         self.mc_episodes) > 0,
-            "delta_quantiles in (0, 1]": len(self.delta_quantiles) > 0 and all(0 < q <= 1 for q in self.delta_quantiles),
-        }
-        failed = [k for k, ok in checks.items() if not ok]
-        if failed:
-            raise ValueError(f"bad config: {failed}")
-
-
-@dataclass(frozen=True)
-class CrafterConfig:
-    task: str                     # "crafter"
-    exp: str
-    seed: int
-    held_out: bool                # set by the sweep: cell held out for extrapolation (largest N or size)
-    device: str                   # "auto" | "cpu" | "mps" | "cuda"
-    data_dir: str                 # converted offline dataset (scripts/convert_dreamer_replay.py)
-    model_cache_dir: str          # trained world models / pi0 shared across H (keyed by their config)
-    N: int                        # offline transitions (training budget)
-    val_N: int                    # held-out steps from other episodes (world-model validation)
-    size: str                     # world-model size, key of models.rssm.SIZES
-    stoch: int                    # categorical latents
-    classes: int                  # classes per latent
-    latent_unimix: float          # uniform mix in latent distributions
-    wm_steps: int
-    wm_lr: float
-    batch: int                    # sequences per world-model / BC / AC batch
-    seq_len: int
-    kl_free: float                # free nats
-    kl_dyn: float
-    kl_rep: float
-    grad_clip: float
-    pi0_eps: float                # pi0 (and pi) uniform mix, keeps pi0 > 0 (open decision)
-    bc_steps: int
-    bc_lr: float
-    H: int                        # imagination horizon
-    gamma: float                  # open decision
-    lam: float
-    entropy: float                # actor entropy bonus (open decision: limits how far d can grow)
-    actor_lr: float
-    critic_lr: float
-    slow_decay: float
-    critic_warmup: int            # AC steps training only the critic before the actor moves
-    ac_steps: int                 # far past the usual stopping point
-    every: int                    # checkpoint interval (AC steps)
-    eval_episodes: int            # real and imagined episodes per checkpoint, from the same initial worlds
-    eval_seed: int                # first Crafter seed of the fixed evaluation worlds
-    episode_length: int           # Crafter time limit; also the imagined-episode cap
-    delta_quantiles: list[float]
-
-    def __post_init__(self) -> None:
-        checks = {
-            "task must be 'crafter'": self.task == "crafter",
-            f"size must be in {list(SIZES)}": self.size in SIZES,
-            "device in auto/cpu/mps/cuda": self.device in ("auto", "cpu", "mps", "cuda"),
-            "0 < pi0_eps < 1 and 0 <= latent_unimix < 1": 0 < self.pi0_eps < 1 and 0 <= self.latent_unimix < 1,
-            "0 < gamma <= 1, 0 <= lam <= 1, 0 <= slow_decay < 1": 0 < self.gamma <= 1 and 0 <= self.lam <= 1
-            and 0 <= self.slow_decay < 1,
-            "0 <= critic_warmup <= ac_steps": 0 <= self.critic_warmup <= self.ac_steps,
-            "positive sizes/steps": min(self.N, self.stoch, self.classes, self.wm_steps, self.batch, self.seq_len,
-                                        self.bc_steps, self.H, self.ac_steps, self.every, self.eval_episodes,
-                                        self.val_N, self.episode_length) > 0,
-            "delta_quantiles in (0, 1]": len(self.delta_quantiles) > 0 and all(0 < q <= 1 for q in self.delta_quantiles),
-        }
-        failed = [k for k, ok in checks.items() if not ok]
-        if failed:
-            raise ValueError(f"bad config: {failed}")
-
 
 def _check(checks: dict[str, bool]) -> None:
     failed = [k for k, ok in checks.items() if not ok]
     if failed:
         raise ValueError(f"bad config: {failed}")
-
-
-@dataclass(frozen=True)
-class SACConfig:
-    """True-simulator SAC (train/baselines.py): reference return J_ref and pretrained behaviour policies."""
-    task: str                     # "sac"
-    exp: str
-    seed: int
-    device: str
-    env_id: str                   # gymnasium id, e.g. Hopper-v5
-    env_kwargs: dict              # passed to gym.make
-    episode_length: int           # time limit
-    steps: int                    # env steps
-    start_steps: int              # uniform-random actions before learning
-    buffer: int
-    batch: int
-    lr: float
-    hidden: int
-    gamma: float
-    tau: float                    # target EMA rate
-    eval_every: int
-    eval_episodes: int
-
-    def __post_init__(self) -> None:
-        _check({"task must be 'sac'": self.task == "sac", "0 < tau <= 1": 0 < self.tau <= 1,
-                "start_steps < steps": 0 <= self.start_steps < self.steps, "episode_length > 0": self.episode_length > 0})
 
 
 @dataclass(frozen=True)
@@ -222,10 +93,10 @@ class TabularConfig:
 
 
 @dataclass(frozen=True)
-class SokobanWMConfig:
-    """Presentation Setting B: Sokoban with a CNN or Transformer world model trained from scratch, PPO only inside the
-    frozen model (src/wmx/train/sokoban_wm.py; docs/RESEARCH_DECISIONS.md 'Sokoban')."""
-    task: str                     # "sokoban_wm"
+class SokobanConfig:
+    """Sokoban with a Qwen text world model (LoRA), PPO only inside the frozen model (src/wmx/train/sokoban.py;
+    docs/RESEARCH_DECISIONS.md 'Sokoban')."""
+    task: str                     # "sokoban"
     exp: str
     seed: int                     # replicate: spawns data / model / opt seeds (nested data across N per seed)
     held_out: bool
@@ -240,14 +111,14 @@ class SokobanWMConfig:
     N_max: int                    # stream length cached per data seed (>= every N of the sweep)
     val_N: int                    # independent validation transitions (separate level / episode stream)
     data_cache_dir: str
-    # world model
-    arch: str                     # cnn | transformer
-    P: int                        # target trainable parameter count (width solved at fixed depth; exact count logged)
-    depth: int
-    heads: int                    # transformer attention heads
+    # world model: base LM + LoRA (capacity P = the base model's parameter count; P_lora logged)
+    model_name: str               # Hugging Face id, e.g. Qwen/Qwen2.5-0.5B
+    lora_rank: int
+    lora_alpha: int
     wm_steps: int                 # primary training-budget convention: fixed gradient steps for every N and P
     wm_batch: int
     wm_lr: float
+    gen_batch: int                # boards per generate() call
     model_cache_dir: str
     decode: str                   # argmax | sample
     reward_model: str             # known (env reward/termination on predicted boards) | learned (model heads)
@@ -278,8 +149,7 @@ class SokobanWMConfig:
 
     def __post_init__(self) -> None:
         _check({
-            "task must be 'sokoban_wm'": self.task == "sokoban_wm",
-            "arch in cnn/transformer": self.arch in ("cnn", "transformer"),
+            "task must be 'sokoban'": self.task == "sokoban",
             "decode in argmax/sample, reward_model known/learned, invalid continue/terminate":
                 self.decode in ("argmax", "sample") and self.reward_model in ("known", "learned")
                 and self.invalid in ("continue", "terminate"),
@@ -287,76 +157,13 @@ class SokobanWMConfig:
             "transitions_per_update divisible by H": self.transitions_per_update % self.H == 0,
             "0 <= data_eps <= 1, 0 < pi0_eps < 1, 0 < gamma <= 1": 0 <= self.data_eps <= 1 and 0 < self.pi0_eps < 1
             and 0 < self.gamma <= 1,
-            "positive sizes": min(self.size, self.n_boxes, self.N, self.val_N, self.P, self.depth, self.H, self.updates,
+            "positive sizes": min(self.size, self.n_boxes, self.N, self.val_N, self.lora_rank, self.gen_batch, self.H, self.updates,
                                   self.every, self.n_eval, self.wm_steps, self.minibatch) > 0,
         })
 
 
-@dataclass(frozen=True)
-class ContinuousWMConfig:
-    """Setting C: Pendulum / Hopper / HalfCheetah, probabilistic MLP ensemble, SAC only on synthetic transitions
-    (src/wmx/train/continuous_wm.py; docs/RESEARCH_DECISIONS.md 'Setting C')."""
-    task: str                     # "continuous_wm"
-    exp: str
-    seed: int                     # replicate: spawns data / val / model / opt seeds (nested data across N per seed)
-    held_out: bool
-    device: str
-    env_id: str                   # Pendulum-v1 | Hopper-v5 | HalfCheetah-v5
-    env_kwargs: dict              # passed to gym.make
-    episode_length: int           # T_eval (and data episode time limit)
-    behavior: str                 # uniform | policy (fixed for every N)
-    behavior_policy: str | None   # policy: a saved SAC actor (results/baselines/sac_mujoco/<run>/policy.pt)
-    behavior_eps: float           # policy: uniform-random action with this probability per step (mixture)
-    N: int                        # training transitions: the first N of one stream of N_max (nested)
-    N_max: int
-    val_N: int                    # independent validation stream
-    data_cache_dir: str
-    P: int                        # target parameters PER MEMBER (exact count logged); ensemble size fixed
-    members: int                  # ensemble size (varied only in the ensemble-size ablation)
-    layers: int
-    wm_steps: int                 # fixed gradient-step budget for every N and P
-    wm_batch: int
-    wm_lr: float
-    model_cache_dir: str
-    reward_model: str             # known (Pendulum's reward function) | learned (ensemble reward output)
-    term_model: str               # none (env never terminates) | learned (continuation head)
-    sample: str                   # ts1 (random member + Gaussian noise) | mean (deterministic ensemble mean: ablation)
-    pi0_N: int
-    hidden: int
-    bc_steps: int
-    bc_lr: float
-    H: int                        # synthetic rollout length (branched from dataset states)
-    rollouts_per_iter: int
-    iters: int
-    updates_per_iter: int
-    buffer: int                   # synthetic replay capacity (model transitions only)
-    batch: int
-    lr: float
-    gamma: float
-    tau: float
-    alpha: float | None           # None = automatic temperature; a float = fixed
-    every: int
-    n_eval: int
-    eval_seed: int
-
-    def __post_init__(self) -> None:
-        _check({"task must be 'continuous_wm'": self.task == "continuous_wm",
-                "behavior uniform | policy (with behavior_policy)": self.behavior == "uniform" or (
-                    self.behavior == "policy" and self.behavior_policy is not None),
-                "reward_model known (Pendulum only) | learned": self.reward_model == "learned" or (
-                    self.reward_model == "known" and self.env_id.startswith("Pendulum")),
-                "term_model none | learned, sample ts1 | mean": self.term_model in ("none", "learned")
-                and self.sample in ("ts1", "mean"),
-                "N, pi0_N <= N_max, 0 <= behavior_eps <= 1": self.N <= self.N_max and self.pi0_N <= self.N_max
-                and 0 <= self.behavior_eps <= 1,
-                "0 < gamma < 1": 0 < self.gamma < 1,
-                "positive sizes": min(self.N, self.P, self.members, self.layers, self.H, self.iters, self.every,
-                                      self.n_eval, self.episode_length) > 0})
-
-
-CONFIGS = {"frozenlake": FrozenLakeConfig, "crafter": CrafterConfig, "sac": SACConfig, "tabular": TabularConfig,
-           "sokoban_wm": SokobanWMConfig, "continuous_wm": ContinuousWMConfig}
-Config = FrozenLakeConfig | CrafterConfig | SACConfig | TabularConfig | SokobanWMConfig | ContinuousWMConfig
+CONFIGS = {"tabular": TabularConfig, "sokoban": SokobanConfig}
+Config = TabularConfig | SokobanConfig
 
 
 def make_config(d: dict) -> Config:

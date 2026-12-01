@@ -1,0 +1,5 @@
+# Infrastructure check only (Qwen2.5-0.5B, a few steps). Minutes on one GPU.
+base: configs/sokoban/base.yaml
+results_dir: results/runs
+n_seeds: 1
+set: {N: 200, N_max: 200, val_N: 32, pi0_N: 200, bc_steps: 50, wm_steps: 10, wm_batch: 4, gen_batch: 16, updates: 2, every: 1, transitions_per_update: 40, minibatch: 20, n_eval: 4}

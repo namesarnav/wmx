@@ -1,6 +1,0 @@
-# CNN1: one full-size run (N = 10k, P ~ 100k, 1 seed, H = 10). Measure wall time (run.json) before the pilot.
-base: configs/sokoban_wm/base.yaml
-results_dir: results/runs
-n_seeds: 1
-grid:
-  arch: [cnn]

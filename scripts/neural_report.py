@@ -1,12 +1,11 @@
-"""Per-run and per-cell summaries for every neural setting (B Sokoban, C continuous control, D Crafter), from the
-common checkpoint schema (metrics.csv: J_true, J_model, d_true, d_model, gap, gap_increase, ...; evals.npz raw
+"""Per-run and per-cell summaries for the Sokoban (Qwen world model) runs, from the checkpoint schema (metrics.csv: J_true, J_model, d_true, d_model, gap, gap_increase, ...; evals.npz raw
 per-episode returns). Reads finished runs only; nothing is trained.
   python scripts/neural_report.py analyze SWEEP.yaml [...] --out DIR   runs.csv, checkpoints.csv, cells.csv (seed CIs),
                                                                      np_fits.csv (exploratory N x P), heldout.csv
-  python scripts/neural_report.py errors SWEEP.yaml [...] --out DIR    Sokoban only: error structure of each frozen
-                                                                     model on its policies' imagined and true boards
+  python scripts/neural_report.py errors SWEEP.yaml [...] --out DIR    error structure of each frozen model on its
+                                                                     policies' imagined and true boards
   python scripts/neural_report.py plot --out DIR                       figures from the CSVs
-Scaling-law fits, held-out evaluation and cross-architecture comparison: scripts/scaling.py.
+Scaling-law fits and held-out evaluation: scripts/scaling.py.
 """
 import argparse
 import json
@@ -28,10 +27,9 @@ from wmx.analysis.study import NP_FORMS, cluster_ci, fit_NP  # noqa: E402
 from wmx.exact import eps_obs, pair_inversions  # noqa: E402
 
 P_STUDY = yaml.safe_load(Path("configs/study/analysis.yaml").read_text())   # same thresholds as the tabular study
-OUT = Path("results/analysis/presentation/sokoban")
-KEYS = ["env", "arch", "N", "P", "H", "ensemble_size", "sample", "held_out"]       # "-" where a setting has no such key
-DIAG = ["onpolicy_rmse", "reward_bias", "reward_overestimate_frac", "cont_bias", "onpolicy_disagreement",
-        "onpolicy_aleatoric", "ood_distance", "disagreement", "recon_mse", "reward_error", "rate_invalid"]
+OUT = Path("results/analysis/sokoban")
+KEYS = ["env", "arch", "N", "P", "H", "held_out"]
+DIAG = ["rate_invalid", "rate_unparseable"]
 
 
 def runs_of(sweeps: list[str]):
@@ -79,7 +77,7 @@ def analyze(sweeps: list[str]):
     for d, cfg, sw in runs_of(sweeps):
         m = pd.read_csv(d / "metrics.csv")
         raw = np.load(d / "evals.npz")["raw"]                         # (checkpoints, 4, n_eval)
-        const = {c: m[c].iloc[0] for c in m.columns if c.startswith("val_") or c in ("P_exact", "P_total", "wm_train_s",
+        const = {c: m[c].iloc[0] for c in m.columns if c.startswith("val_") or c in ("P_exact", "P_lora", "wm_train_s",
                                                                                       "wm_epochs")}
         keys = {k: m[k].iloc[0] if k in m else cfg.get(k, "-") for k in KEYS}
         rows.append(dict(run=str(d), sweep=sw, seed=cfg["seed"], **keys, **const,
@@ -92,23 +90,23 @@ def analyze(sweeps: list[str]):
     r.to_csv(OUT / "runs.csv", index=False)
     ck.to_csv(OUT / "checkpoints.csv", index=False)
     num = ["J_peak", "peak_improve", "d_at_max", "identified", "censored", "drawdown_post", "eps_obs", "eps_obs_p5",
-           "eps_obs_rel", "meaningful", "pair_inv", "max_gap_increase", "gap_final", "val_cell_ce", "val_board_acc",
-           "val_invalid", "val_nll", "val_rmse_obs", "P_exact", "wm_train_s"] + [f"{c}_final" for c in DIAG]
+           "eps_obs_rel", "meaningful", "pair_inv", "max_gap_increase", "gap_final", "val_nll", "val_board_acc",
+           "val_invalid", "val_unparseable", "P_exact", "P_lora", "wm_train_s"] + [f"{c}_final" for c in DIAG]
     cluster_ci(r, KEYS, [c for c in num if c in r], "seed", rng, P_STUDY["n_boot"]).to_csv(OUT / "cells.csv", index=False)
     # joint N x P: exploratory in-sample trends (pilot grids); the full analysis is scripts/scaling.py
     fits = []
     for (env, arch), g in r[~r.held_out.astype(bool)].groupby(["env", "arch"]):
         if g.N.nunique() < 2 or g.P.nunique() < 2:
             continue
-        for y in [c for c in ("eps_obs", "peak_improve", "max_gap_increase", "val_cell_ce", "val_nll") if c in g]:
+        for y in [c for c in ("eps_obs", "peak_improve", "max_gap_increase", "val_nll") if c in g]:
             for form in NP_FORMS:
                 p = fit_NP(form, g.N.to_numpy(float), g.P_exact.to_numpy(float), g[y].to_numpy(float))
                 pred = NP_FORMS[form][0](np.vstack([g.N, g.P_exact]).astype(float), *p) if p is not None else None
                 fits.append(dict(env=env, arch=arch, response=y, form=form, ok=p is not None, n_points=int(g[y].notna().sum()),
                                  n_params=NP_FORMS[form][1], params=None if p is None else p.tolist(),
                                  rmse_in_sample=float(np.sqrt(np.nanmean((pred - g[y]) ** 2))) if p is not None else np.nan,
-                                 status="exploratory (3x3 pilot; in-sample only)" if NP_FORMS[form][1] < 5 else
-                                 "under-identified on a 3x3 grid: do not interpret parameters"))
+                                 status="exploratory (pilot grid; in-sample only)" if NP_FORMS[form][1] < 5 else
+                                 "under-identified on the pilot grid: do not interpret parameters"))
     pd.DataFrame(fits).to_csv(OUT / "np_fits.csv", index=False)
     # held-out N (optional): predicted from the pilot's P column by log-linear interpolation / extrapolation in N
     ho, tr = r[r.held_out.astype(bool)], r[~r.held_out.astype(bool)]
@@ -127,29 +125,27 @@ def analyze(sweeps: list[str]):
     print(r.groupby(["env", "arch", "N", "P", "H"])[["eps_obs", "peak_improve", "max_gap_increase"]].mean().round(3).to_string())
 
 
-# ------------------------------------------------------------------ CNN5: error structure (no training)
+# ------------------------------------------------------------------ error structure (no training)
 @torch.no_grad()
 def errors(sweeps: list[str], n_levels: int = 64):
     from wmx.config import make_config
     from wmx.envs.sokoban import SokobanEnv, board_checks, generate, known_reward, step_board, to_grid, from_grid
-    from wmx.models import grid_wm
-    from wmx.policies.actor_critic import DiscreteActor
-    from wmx.train.sokoban_wm import enc, head, seeds, stream
+    from wmx.models.text_wm import TextWorldModel
+    from wmx.policies.ppo import DiscreteActor
+    from wmx.train.sokoban import enc, head, seeds, stream
     OUT.mkdir(parents=True, exist_ok=True)
     rows = []
     for d, cfgd, sw in runs_of(sweeps):
         cfg, info = make_config(cfgd), json.loads((d / "run.json").read_text())["model"]
         dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        wm = grid_wm.build(cfg.arch, cfg.size, info["width"], cfg.depth, cfg.heads).to(dev)
-        wm.load_state_dict(torch.load(Path(info["model_path"]) / "model.pt", map_location=dev))
-        wm.requires_grad_(False).eval()
+        wm = TextWorldModel(cfg.model_name, cfg.size, cfg.lora_rank, cfg.lora_alpha, cfg.gen_batch, dev,
+                            adapter=info["model_path"]).requires_grad_(False).eval()
         pol = torch.load(d / "policies.pt", map_location=dev)
         seen = {from_grid(x) for x in head(stream(cfg, seeds(cfg)["data"], cfg.N_max, "train"), cfg.N)["x"]}
         m = pd.read_csv(d / "metrics.csv")
         picks = {"first": 0, "peak": int(m.J_true.idxmax()), "last": len(m) - 1}
         rng = np.random.default_rng(cfg.eval_seed + 1)                     # fresh levels, same distribution
         levels = [generate(rng, cfg.size, cfg.n_boxes, cfg.reverse_steps) for _ in range(n_levels)]
-        g = torch.Generator(device=dev).manual_seed(0)
         for name, k in picks.items():
             actor = DiscreteActor(cfg.size**2 * 7, cfg.hidden, 4, cfg.pi0_eps).to(dev)
             actor.load_state_dict(pol["policies"][k])
@@ -167,13 +163,13 @@ def errors(sweeps: list[str], n_levels: int = 64):
                             b, _, _, done = env.step(int(a))
                             x = torch.as_tensor(to_grid(b), device=dev)[None]
                         else:
-                            x2, _, _ = wm.predict(x, a, cfg.decode, g)
-                            done = bool(known_reward(x, x2)[1][0])
+                            x2, _, _, bad = wm.predict(x, a, cfg.decode)
+                            done = bool(known_reward(x, x2)[1][0] | bad[0])
                             x = x2
                         if done:
                             break
                 X, Aa, LV = torch.stack(xs), torch.stack(acts), torch.stack(lv)
-                pred, rh, _ = wm.predict(X, Aa, cfg.decode, g)
+                pred, rh, _, bad = wm.predict(X, Aa, cfg.decode)
                 chk = board_checks(X, Aa, pred, LV, cfg.n_boxes)
                 strs = [from_grid(x.cpu().numpy()) for x in X]
                 valid_in = ~board_checks(X, Aa, X, LV, cfg.n_boxes)["invalid"]   # true step needs a valid board
@@ -187,11 +183,11 @@ def errors(sweeps: list[str], n_levels: int = 64):
                         truth.append(np.full((cfg.size, cfg.size), -1)), rt.append(np.nan), push.append(False), goal_done.append(False)
                 T = torch.as_tensor(np.stack(truth), device=dev)
                 ok = valid_in
-                err = ~(pred == T).flatten(1).all(1)
+                err = ~(pred == T).flatten(1).all(1) | bad
                 rk, solved = known_reward(X, pred)
                 pushes, dones = torch.as_tensor(push, device=dev).bool(), torch.as_tensor(goal_done, device=dev)
                 rt_ = torch.as_tensor(rt, device=dev, dtype=torch.float)
-                rows.append(dict(run=str(d), sweep=sw, arch=cfg.arch, N=cfg.N, P=cfg.P, H=cfg.H, seed=cfg.seed,
+                rows.append(dict(run=str(d), sweep=sw, arch="qwen", N=cfg.N, P=info["P"], H=cfg.H, seed=cfg.seed,
                                  checkpoint=name, update=int(m["update"].iloc[k]), boards_from=dyn, n_boards=len(X),
                                  one_step_error=err[ok].float().mean().item(),
                                  error_on_pushes=err[ok & pushes].float().mean().item() if (ok & pushes).any() else np.nan,
@@ -201,6 +197,7 @@ def errors(sweeps: list[str], n_levels: int = 64):
                                  reward_bias_learned=(rh[ok] - rt_[ok]).mean().item(),
                                  occupancy_unseen=float(np.mean([s not in seen for s in strs])),
                                  invalid_input_boards=(~valid_in).float().mean().item(),
+                                 unparseable=bad.float().mean().item(),
                                  **{f"pred_{c}": chk[c].float().mean().item() for c in
                                     ("invalid", "invalid_box_move", "deadlock_box_moved", "missing_agent", "box_count")},
                                  **{k_: v for k_, v in info.items() if k_.startswith("val_board_acc")}))
@@ -234,7 +231,7 @@ def plot():
             fig, ax = plt.subplots(figsize=(4, 3.4))
             im = ax.imshow(t.values, origin="lower", cmap="viridis")
             ax.set(xticks=range(t.shape[1]), xticklabels=[f"{c:,}" for c in t.columns], yticks=range(t.shape[0]),
-                   yticklabels=[f"{i:,}" for i in t.index], xlabel="P (target; exact in runs.csv)", ylabel="N",
+                   yticklabels=[f"{i:,}" for i in t.index], xlabel="P (base model parameters)", ylabel="N",
                    title=f"{arch}: {y} (seed mean)")
             for (i, j), v in np.ndenumerate(t.values):
                 ax.text(j, i, f"{v:.2f}", ha="center", va="center", color="w", fontsize=7)
@@ -242,10 +239,9 @@ def plot():
             _save(fig, f"fig2_heatmap_{arch}_{y}")
     fig, axs = plt.subplots(1, 2, figsize=(8, 3.2))
     for arch, g in r.groupby("arch"):
-        vl = "val_cell_ce" if "val_cell_ce" in g and g.val_cell_ce.notna().any() else "val_nll"
-        axs[0].scatter(g[vl], g.eps_obs, s=12, label=f"{arch} ({vl})")
+        axs[0].scatter(g.val_nll, g.eps_obs, s=12, label=arch)
         axs[1].scatter(g.d_at_max, g.max_gap_increase, s=12, label=arch)
-    axs[0].set(xlabel="validation loss (held-out transitions)", ylabel="ε*obs (per run)")
+    axs[0].set(xlabel="validation NLL (held-out transitions)", ylabel="ε*obs (per run)")
     axs[1].set(xlabel="d at the true-return maximum", ylabel="max gap growth ΔG")
     axs[0].legend(fontsize=7)
     _save(fig, "fig3_validation_vs_exploitation")

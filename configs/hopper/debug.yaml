@@ -1,7 +1,0 @@
-# Minutes-long smoke test (uniform behaviour, so no SAC policy is needed).
-base: configs/hopper/base.yaml
-results_dir: results/runs
-n_seeds: 1
-set: {behavior: uniform, behavior_policy: null, N: 3000, N_max: 3000, val_N: 600, pi0_N: 3000, P: 3000, wm_steps: 200, bc_steps: 100, iters: 4, every: 2, updates_per_iter: 20, rollouts_per_iter: 50, n_eval: 2, episode_length: 200}
-grid:
-  H: [5]

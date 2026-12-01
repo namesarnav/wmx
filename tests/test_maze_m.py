@@ -1,4 +1,4 @@
-"""Presentation suite, Stage A: matched-error interventions (M1), forms, joint N x P fits, FrozenLake oracle control."""
+"""Maze M-experiments: matched-error interventions (M1), forms, joint N x P fits."""
 from pathlib import Path
 
 import numpy as np
@@ -83,10 +83,3 @@ def test_joint_np_multiplicative_recovered():
     assert fit_NP("additive", N[:5], P[:5], y[:5]) is None    # under-identified: refused, not fitted
     assert set(NP_FORMS) >= {"additive", "multiplicative", "data_only", "capacity_only", "const"}
 
-
-def test_frozenlake_oracle_control(tmp_path):
-    from wmx.train.frozenlake import run
-    d = yaml.safe_load(Path("configs/frozenlake/base.yaml").read_text())
-    c = make_config(d | dict(exp="test", N=300, steps=20, every=10, mc_episodes=200, model="oracle"))
-    df = run(c, tmp_path / "oracle")
-    assert (df.imagined_return - df.true_return).abs().max() < 1e-9

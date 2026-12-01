@@ -1,8 +1,0 @@
-# Optional untouched neural configurations (splits.yaml sokoban_cnn.optional_heldout_N): run only after the pilot
-# analysis is frozen; scored against predictions from the pilot, never fitted.
-base: configs/sokoban_wm/base.yaml
-results_dir: results/runs
-n_seeds: 3
-set: {N_max: 200000, P: 100000, held_out: true}
-grid:
-  N: [30000, 200000]

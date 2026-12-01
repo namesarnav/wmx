@@ -8,8 +8,8 @@
 Parallelism:
   --workers K         run K groups at once locally (separate processes; GPUs assigned round-robin, CPU threads split)
   --group G           G consecutive runs per worker / array task, run in order (default 1). Runs are ordered
-                      seed-major with the LAST grid field innermost, so for crafter/grid.yaml --group 3 gives one
-                      task per (N, size, seed) cell running H = 5, 15, 50: the world model is trained once and reused.
+                      seed-major with the LAST grid field innermost, so a grid ending in H with --group <len(H)>
+                      gives one task per (N, model, seed) cell running every H: the world model is trained once.
   --max-concurrent J  at most J SLURM array tasks running at once
 A sweep file has: base (config path), results_dir, n_seeds, grid ({field: [values]}), and optionally
   set ({field: value}): overrides applied to every run (e.g. a variant of the base config),
@@ -17,7 +17,7 @@ A sweep file has: base (config path), results_dir, n_seeds, grid ({field: [value
   seed_offset (int): seeds are seed_offset .. seed_offset + n_seeds - 1 (default 0), e.g. fresh seeds for held-out runs.
 A grid key "f1,f2" zips fields: its values are lists [v1, v2] (e.g. env_id,data_dir); the run name uses the scalar
 fields of the zip. Duplicate run names are an error.
-Runs are results_dir/<config dir>/<sweep stem>/<field=value_..._seed=k> (e.g. results/runs/crafter/pilot/...);
+Runs are results_dir/<config dir>/<sweep stem>/<field=value_..._seed=k> (e.g. results/runs/sokoban/pilot/...);
 a run with a `done` file is skipped.
 """
 import argparse
@@ -96,7 +96,7 @@ def main() -> None:
     p.add_argument("--index", type=int)
     p.add_argument("--list", action="store_true")
     p.add_argument("--slurm", action="store_true")
-    p.add_argument("--sbatch", default="scripts/slurm/array.sbatch", help="array_gpu.sbatch for Crafter")
+    p.add_argument("--sbatch", default="scripts/slurm/array.sbatch", help="array_gpu.sbatch for GPU sweeps (Sokoban)")
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--group", type=int, default=1)
     p.add_argument("--max-concurrent", type=int)

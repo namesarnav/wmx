@@ -1,16 +1,16 @@
-"""Sokoban, neural world model, PPO only inside the frozen model (presentation CNN1-CNN5 / Transformer; master
-prompt Setting B, §7 protocol).
+"""Sokoban with a Qwen text world model (LoRA fine-tuned), PPO only inside the frozen model.
 
   1 data      one stream of N_max transitions per data seed (BFS-optimal behaviour + data_eps random actions, fixed
               for every N); the N-dataset is its first N transitions (nested). Validation: an independent stream.
   2 pi0       behaviour cloning on the first pi0_N transitions: the SAME reference policy for every N, P and arch
-  3 model     CNN / Transformer trained on the N-dataset (cached by its config), validated, then frozen (hash)
+  3 model     Qwen + LoRA fine-tuned on the N-dataset as text (cached by its config), validated, then frozen (hash)
   4 PPO       branched H-step rollouts in the frozen model from dataset boards; synthetic data only
   5 evaluate  every checkpoint on the SAME fixed evaluation levels, independently in the true env and in the model
               (undiscounted episode return over T_eval = episode_length), with trajectory KL to pi0 under each dynamics
               and invalid-board diagnostics of the imagined rollouts. True returns never reach the optimiser.
 Reward: known (the env's reward / termination applied to predicted boards; isolates transition error) or learned
-(model heads). Invalid predicted boards are never repaired; `invalid` = continue | terminate is predeclared.
+(the model's generated reward / done). Invalid predicted boards are never repaired; `invalid` = continue | terminate
+is predeclared. Unparseable generations always end the imagined episode (docs/RESEARCH_DECISIONS.md).
 """
 import hashlib
 import json
@@ -24,20 +24,20 @@ import torch
 from torch.distributions import kl_divergence
 from torch.nn import functional as F
 
-from wmx.config import SokobanWMConfig
+from wmx.config import SokobanConfig
 from wmx.envs.sokoban import (SokobanEnv, board_checks, distances, from_grid, generate, greedy_action, known_reward,
                               step_board, to_grid)
 from wmx.exact import add_curve_metrics
-from wmx.models import grid_wm
+from wmx.models.text_wm import TextWorldModel
 from wmx.policies import ppo
-from wmx.policies.actor_critic import DiscreteActor
+from wmx.policies.ppo import DiscreteActor
 from wmx.utils import checksum, file_lock, get_device, start_run
 
 CHECKS = ("invalid", "missing_agent", "duplicate_agent", "box_count", "box_on_wall", "wall_changed", "goal_changed",
-          "invalid_box_move", "deadlock_box_moved")
+          "invalid_box_move", "deadlock_box_moved", "unparseable")
 
 
-def seeds(cfg: SokobanWMConfig) -> dict[str, int]:
+def seeds(cfg: SokobanConfig) -> dict[str, int]:
     kids = np.random.SeedSequence(cfg.seed).spawn(4)
     return {k: int(c.generate_state(1)[0]) for k, c in zip(("data", "val", "model", "opt"), kids)}
 
@@ -47,7 +47,7 @@ def _key(*parts) -> str:
 
 
 # ------------------------------------------------------------------ data
-def collect(cfg: SokobanWMConfig, seed: int, n: int) -> dict[str, np.ndarray]:
+def collect(cfg: SokobanConfig, seed: int, n: int) -> dict[str, np.ndarray]:
     """n transitions of whole episodes (the last one cut at n). Fields per master prompt §6."""
     rng, env = np.random.default_rng(seed), SokobanEnv(cfg.episode_length)
     out = {k: [] for k in ("x", "a", "r", "x2", "terminated", "truncated", "episode", "t", "level")}
@@ -66,7 +66,7 @@ def collect(cfg: SokobanWMConfig, seed: int, n: int) -> dict[str, np.ndarray]:
     return {k: np.asarray(v) for k, v in out.items()}
 
 
-def stream(cfg: SokobanWMConfig, seed: int, n: int, tag: str) -> dict[str, np.ndarray]:
+def stream(cfg: SokobanConfig, seed: int, n: int, tag: str) -> dict[str, np.ndarray]:
     """Cached transition stream (dataset seed, env and behaviour settings in the file name)."""
     key = _key(tag, cfg.size, cfg.n_boxes, cfg.reverse_steps, cfg.episode_length, cfg.data_eps, seed, n)
     path = Path(cfg.data_cache_dir) / f"{tag}_seed={seed}_n={n}_{key}.npz"
@@ -97,7 +97,7 @@ def enc(x: torch.Tensor) -> torch.Tensor:
 
 
 # ------------------------------------------------------------------ reference policy and world model
-def reference(cfg: SokobanWMConfig, data: dict, seed: int, device) -> DiscreteActor:
+def reference(cfg: SokobanConfig, data: dict, seed: int, device) -> DiscreteActor:
     key = _key("pi0", cfg.size, cfg.pi0_N, cfg.pi0_eps, cfg.hidden, cfg.bc_steps, cfg.bc_lr, seed,
                cfg.n_boxes, cfg.reverse_steps, cfg.episode_length, cfg.data_eps)
     path = Path(cfg.model_cache_dir) / f"pi0_{key}.pt"
@@ -120,93 +120,89 @@ def reference(cfg: SokobanWMConfig, data: dict, seed: int, device) -> DiscreteAc
 
 
 @torch.no_grad()
-def validate(wm, val: dict, cfg: SokobanWMConfig, device, k_steps: int = 5) -> dict:
-    """Independent validation: teacher-forced cell CE, decoded one-step board accuracy, reward / done errors of both
-    reward conventions, invalid-board rate, and open-loop k-step board accuracy along validation episodes."""
-    out, n = {k: 0.0 for k in ("cell_ce", "board_acc", "invalid", "r_err_known", "r_err_learned", "done_acc")}, 0
-    g = torch.Generator(device=device).manual_seed(0)
-    for i in range(0, len(val["a"]), 1024):
-        b = {k: v[i:i + 1024] for k, v in val.items()}
-        logits, rh, dh = wm(b["x"], b["a"], b["x2"])
-        x2, _, _ = wm.predict(b["x"], b["a"], cfg.decode, g)
-        rk, solved = known_reward(b["x"], x2)
+def validate(wm, val: dict, cfg: SokobanConfig, device, k_steps: int = 5) -> dict:
+    """Independent validation: outcome-text NLL, decoded one-step board accuracy, unparseable and invalid rates,
+    reward / done errors of both reward conventions, and open-loop k-step board accuracy along validation episodes."""
+    out, n = {k: 0.0 for k in ("nll", "board_acc", "unparseable", "invalid", "r_err_known", "r_err_learned",
+                               "done_acc")}, 0
+    for i in range(0, len(val["a"]), cfg.gen_batch):
+        b = {k: v[i:i + cfg.gen_batch] for k, v in val.items()}
         m = len(b["a"])
-        out["cell_ce"] += F.cross_entropy(logits.reshape(-1, 7), b["x2"].reshape(-1), reduction="sum").item() / cfg.size**2
-        out["board_acc"] += (x2 == b["x2"]).flatten(1).all(1).float().sum().item()
-        out["invalid"] += board_checks(b["x"], b["a"], x2, b["level"], cfg.n_boxes)["invalid"].float().sum().item()
+        x2, rh, dh, bad = wm.predict(b["x"], b["a"], cfg.decode)
+        rk, _ = known_reward(b["x"], x2)
+        out["nll"] += wm.nll(b["x"], b["a"], b["x2"], b["r"], b["terminated"]).item() * m
+        out["board_acc"] += ((x2 == b["x2"]).flatten(1).all(1) & ~bad).float().sum().item()
+        out["unparseable"] += bad.float().sum().item()
+        out["invalid"] += (board_checks(b["x"], b["a"], x2, b["level"], cfg.n_boxes)["invalid"] | bad).float().sum().item()
         out["r_err_known"] += (rk - b["r"].float()).abs().sum().item()
         out["r_err_learned"] += (rh - b["r"].float()).abs().sum().item()
-        out["done_acc"] += ((dh > 0) == b["terminated"]).float().sum().item()
+        out["done_acc"] += ((dh > 0.5) == b["terminated"]).float().sum().item()
         n += m
     out = {f"val_{k}": v / n for k, v in out.items()}
     # open-loop multi-step accuracy from validation episode starts, following the recorded actions
-    starts = torch.nonzero(val["t"] == 0).flatten()[:512]
+    starts = torch.nonzero(val["t"] == 0).flatten()[:256]
     x = val["x"][starts]
     for k in range(k_steps):
         idx = starts + k
         ok = (idx < len(val["a"])) & (val["episode"][idx.clamp(max=len(val["a"]) - 1)] == val["episode"][starts])
         if not ok.any():
             break
-        x = x[ok]
-        starts, idx = starts[ok], idx[ok]
-        x, _, _ = wm.predict(x, val["a"][idx], cfg.decode, g)
-        out[f"val_board_acc_k{k + 1}"] = (x == val["x2"][idx]).flatten(1).all(1).float().mean().item()
+        x, starts, idx = x[ok], starts[ok], idx[ok]
+        x, _, _, bad = wm.predict(x, val["a"][idx], cfg.decode)
+        out[f"val_board_acc_k{k + 1}"] = ((x == val["x2"][idx]).flatten(1).all(1) & ~bad).float().mean().item()
     return out
 
 
-def world_model(cfg: SokobanWMConfig, train: dict, val: dict, seeds_: dict, device) -> tuple[torch.nn.Module, dict]:
-    """Train (or load the cached) world model for this (data seed, N, arch, P, budget, model seed); frozen on return."""
-    width, p_exact = grid_wm.width_for(cfg.arch, cfg.P, cfg.size, cfg.depth, cfg.heads)
-    key = _key(cfg.arch, cfg.size, cfg.n_boxes, cfg.reverse_steps, cfg.episode_length, cfg.data_eps, seeds_["data"],
-               cfg.N, width, cfg.depth, cfg.heads, cfg.wm_steps, cfg.wm_batch, cfg.wm_lr, seeds_["model"])
-    path = Path(cfg.model_cache_dir) / f"wm_{cfg.arch}_N={cfg.N}_P={cfg.P}_{key}"
-    torch.manual_seed(seeds_["model"])
-    wm = grid_wm.build(cfg.arch, cfg.size, width, cfg.depth, cfg.heads).to(device)
+def world_model(cfg: SokobanConfig, train: dict, val: dict, seeds_: dict, device) -> tuple[TextWorldModel, dict]:
+    """LoRA fine-tune (or load the cached adapter) for this (data seed, N, base model, budget, model seed); frozen."""
+    key = _key(cfg.model_name, cfg.lora_rank, cfg.lora_alpha, cfg.size, cfg.n_boxes, cfg.reverse_steps,
+               cfg.episode_length, cfg.data_eps, seeds_["data"], cfg.N, cfg.wm_steps, cfg.wm_batch, cfg.wm_lr,
+               seeds_["model"])
+    path = Path(cfg.model_cache_dir) / f"wm_{cfg.model_name.split('/')[-1]}_N={cfg.N}_{key}"
     with file_lock(path):
         if not (path / "done").exists():
-            path.mkdir(parents=True, exist_ok=True)
-            opt, g = torch.optim.AdamW(wm.parameters(), lr=cfg.wm_lr), torch.Generator().manual_seed(seeds_["model"])
-            t0, log = time.perf_counter(), []
+            torch.manual_seed(seeds_["model"])
+            wm = TextWorldModel(cfg.model_name, cfg.size, cfg.lora_rank, cfg.lora_alpha, cfg.gen_batch, device)
+            opt = torch.optim.AdamW(wm.lora_tensors(), lr=cfg.wm_lr)
+            g, t0, log = torch.Generator().manual_seed(seeds_["model"]), time.perf_counter(), []
+            wm.train()
             for step in range(cfg.wm_steps):
                 i = torch.randint(cfg.N, (cfg.wm_batch,), generator=g).to(device)
-                loss, st = grid_wm.loss(wm, train["x"][i], train["a"][i], train["x2"][i], train["r"][i].float(),
-                                        train["terminated"][i])
+                loss = wm.nll(train["x"][i], train["a"][i], train["x2"][i], train["r"][i], train["terminated"][i])
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
                 if step % max(cfg.wm_steps // 50, 1) == 0 or step == cfg.wm_steps - 1:
-                    log.append(dict(step=step, loss=loss.item(), **st))
+                    log.append(dict(step=step, loss=loss.item()))
             wm.eval()
-            info = dict(width=width, params=p_exact, train_s=time.perf_counter() - t0, train_steps=cfg.wm_steps,
+            info = dict(P=wm.P, P_lora=wm.P_lora, train_s=time.perf_counter() - t0, train_steps=cfg.wm_steps,
                         train_transitions_seen=cfg.wm_steps * cfg.wm_batch, epochs=cfg.wm_steps * cfg.wm_batch / cfg.N,
                         **validate(wm, val, cfg, device))
-            torch.save(wm.state_dict(), path / "model.pt")
+            wm.lm.save_pretrained(path)
             pd.DataFrame(log).to_csv(path / "train_log.csv", index=False)
             (path / "train.json").write_text(json.dumps(info, indent=1))
             (path / "done").touch()
-    wm.load_state_dict(torch.load(path / "model.pt", map_location=device))
+    wm = TextWorldModel(cfg.model_name, cfg.size, cfg.lora_rank, cfg.lora_alpha, cfg.gen_batch, device,
+                        adapter=str(path))
     info = json.loads((path / "train.json").read_text())
-    if info["params"] != grid_wm.count(wm):
-        raise RuntimeError("cached world model has a different parameter count")
+    if info["P_lora"] != wm.P_lora:
+        raise RuntimeError("cached world model has a different LoRA parameter count")
     return wm.requires_grad_(False).eval(), info | dict(model_path=str(path))
 
 
 # ------------------------------------------------------------------ imagination and evaluation
 @torch.no_grad()
-def model_step(wm, x, a, level, cfg: SokobanWMConfig, gen) -> tuple:
-    x2, rh, dp = wm.predict(x, a, cfg.decode, gen)
-    if cfg.reward_model == "known":
-        r, done = known_reward(x, x2)
-    else:
-        r, done = rh, (dp > 0.5) if cfg.decode == "argmax" else torch.bernoulli(dp, generator=gen).bool()
+def model_step(wm, x, a, level, cfg: SokobanConfig, gen) -> tuple:
+    x2, rh, dh, bad = wm.predict(x, a, cfg.decode)
+    r, done = known_reward(x, x2) if cfg.reward_model == "known" else (rh, dh > 0.5)
     chk = board_checks(x, a, x2, level, cfg.n_boxes)
-    if cfg.invalid == "terminate":
-        done = done | chk["invalid"]
+    chk["unparseable"], chk["invalid"] = bad, chk["invalid"] | bad
+    done = done | bad | (chk["invalid"] if cfg.invalid == "terminate" else False)
     return x2, r, done, chk
 
 
 @torch.no_grad()
-def rollouts(wm, actor, critic, pool: dict, cfg: SokobanWMConfig, gen, B: int) -> dict:
+def rollouts(wm, actor, critic, pool: dict, cfg: SokobanConfig, gen, B: int) -> dict:
     """B branched imagined rollouts of H steps from dataset boards (with their episode time); a slot that ends
     (model done or time limit) restarts from a new dataset board. Returns (H, B) tensors for PPO."""
     dev, n = pool["x"].device, len(pool["a"])
@@ -238,7 +234,7 @@ def rollouts(wm, actor, critic, pool: dict, cfg: SokobanWMConfig, gen, B: int) -
 
 
 @torch.no_grad()
-def evaluate(actor, pi0, wm, levels: list[str], cfg: SokobanWMConfig, gen, device) -> dict:
+def evaluate(actor, pi0, wm, levels: list[str], cfg: SokobanConfig, gen, device) -> dict:
     """Same start levels, same policy, T_eval = episode_length, undiscounted returns; per-episode returns and KL sums
     under the true env and under the frozen model; invalid-board rates of the imagined rollouts."""
     out = {}
@@ -281,7 +277,7 @@ def evaluate(actor, pi0, wm, levels: list[str], cfg: SokobanWMConfig, gen, devic
     return out
 
 
-def ceiling(cfg: SokobanWMConfig, levels: list[str]) -> float:
+def ceiling(cfg: SokobanConfig, levels: list[str]) -> float:
     """Mean optimal true return on the evaluation levels (BFS solver): an independent reference return."""
     rets = []
     for b in levels:
@@ -295,7 +291,7 @@ def ceiling(cfg: SokobanWMConfig, levels: list[str]) -> float:
 
 
 # ------------------------------------------------------------------ run
-def run(cfg: SokobanWMConfig, run_dir: Path) -> pd.DataFrame:
+def run(cfg: SokobanConfig, run_dir: Path) -> pd.DataFrame:
     start_run(cfg, run_dir)
     dev, sd, clock = get_device(cfg.device), seeds(cfg), {}
     if dev.type == "cuda":
@@ -319,7 +315,7 @@ def run(cfg: SokobanWMConfig, run_dir: Path) -> pd.DataFrame:
     opt = torch.optim.Adam([*actor.parameters(), *critic.parameters()], lr=cfg.lr)
     if {id(p) for g in opt.param_groups for p in g["params"]} & {id(p) for p in wm.parameters()}:
         raise RuntimeError("the policy optimizer contains world-model parameters")
-    frozen = checksum(*wm.state_dict().values(), *pi0.state_dict().values())
+    frozen = checksum(*wm.lora_tensors(), *pi0.state_dict().values())
     gen = torch.Generator(device=dev).manual_seed(sd["opt"])
     gen_cpu, gen_eval = torch.Generator().manual_seed(sd["opt"]), torch.Generator(device=dev).manual_seed(cfg.eval_seed)
     B = cfg.transitions_per_update // cfg.H
@@ -352,12 +348,12 @@ def run(cfg: SokobanWMConfig, run_dir: Path) -> pd.DataFrame:
                         cfg, gen_cpu)
         synth, grads, restarts = synth + B * cfg.H, grads + st["grad_updates"], restarts + ro["restarts"]
         t_ppo += time.perf_counter() - t1
-    if checksum(*wm.state_dict().values(), *pi0.state_dict().values()) != frozen:
+    if checksum(*wm.lora_tensors(), *pi0.state_dict().values()) != frozen:
         raise RuntimeError("frozen world model or pi0 changed during policy optimization")
 
     df = add_curve_metrics(pd.DataFrame(rows))
-    df = df.assign(env="sokoban", arch=cfg.arch, N=cfg.N, P=cfg.P, P_exact=info["params"], width=info["width"],
-                   ensemble_size=np.nan, H=cfg.H, gamma=cfg.gamma, effective_horizon=1 / (1 - cfg.gamma)
+    df = df.assign(env="sokoban", arch="qwen", model=cfg.model_name, N=cfg.N, P=info["P"], P_exact=info["P"],
+                   P_lora=info["P_lora"], ensemble_size=np.nan, H=cfg.H, gamma=cfg.gamma, effective_horizon=1 / (1 - cfg.gamma)
                    if cfg.gamma < 1 else np.inf, T_eval=cfg.episode_length, seed=cfg.seed, ceiling=ceil,
                    held_out=cfg.held_out, decode=cfg.decode, reward_model=cfg.reward_model, invalid=cfg.invalid,
                    **{k: v for k, v in info.items() if k.startswith("val_")}, wm_train_s=info["train_s"],

@@ -1,7 +1,0 @@
-# Infrastructure check only (CNN). Minutes on one GPU / CPU.
-base: configs/sokoban_wm/base.yaml
-results_dir: results/runs
-n_seeds: 1
-set: {N: 2000, N_max: 2000, val_N: 500, pi0_N: 1000, bc_steps: 200, P: 10000, wm_steps: 200, updates: 4, every: 2, transitions_per_update: 500, minibatch: 250, n_eval: 16}
-grid:
-  arch: [cnn]

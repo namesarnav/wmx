@@ -1,6 +1,0 @@
-base: configs/pendulum/base.yaml
-results_dir: results/runs
-n_seeds: 1
-set: {N: 2000, N_max: 2000, val_N: 400, pi0_N: 1000, P: 2000, wm_steps: 200, bc_steps: 100, iters: 4, every: 2, updates_per_iter: 20, rollouts_per_iter: 50, n_eval: 4}
-grid:
-  H: [10]

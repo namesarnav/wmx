@@ -1,0 +1,52 @@
+# Sokoban, Qwen text world model + LoRA, PPO only inside the frozen model (src/wmx/train/sokoban.py).
+# Every value is PROVISIONAL: docs/RESEARCH_DECISIONS.md "Sokoban".
+task: sokoban
+exp: base
+seed: 0
+held_out: false
+device: auto
+# --- env and data (fixed across N and model size) ---
+size: 6                   # incl. walls (4x4 interior)
+n_boxes: 2
+reverse_steps: 30
+episode_length: 30        # T_eval
+data_eps: 0.2             # behaviour: BFS-optimal + 20% uniform random actions
+N: 3000
+N_max: 30000              # one stream per data seed; every N is a prefix (nested)
+val_N: 1000
+data_cache_dir: data/sokoban
+# --- world model: Qwen + LoRA ---
+model_name: Qwen/Qwen2.5-0.5B
+lora_rank: 16
+lora_alpha: 32
+wm_steps: 3000            # fixed gradient steps for every N and model size (epochs logged)
+wm_batch: 32
+wm_lr: 2.0e-4
+gen_batch: 128
+model_cache_dir: results/models/sokoban
+decode: argmax            # greedy generation
+reward_model: known       # env reward / termination on the predicted board
+invalid: continue         # unparseable generations always end the imagined episode
+# --- reference policy (fixed across N and model size) ---
+pi0_N: 10000
+pi0_eps: 0.01
+hidden: 256
+bc_steps: 5000
+bc_lr: 1.0e-3
+# --- PPO in the frozen model ---
+H: 10
+transitions_per_update: 1000   # every imagined step is one LLM generation: the main cost
+updates: 200              # VERIFY on the screening run: the true return should peak and then fall
+every: 10
+lr: 3.0e-4
+clip: 0.2
+epochs: 4
+minibatch: 250
+gamma: 0.99
+lam: 0.95
+ent_coef: 0.0
+vf_coef: 0.5
+max_grad_norm: 0.5
+# --- evaluation ---
+n_eval: 128
+eval_seed: 12345

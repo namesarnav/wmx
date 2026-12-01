@@ -1,7 +1,0 @@
-# True-simulator SAC per continuous env: reference return J_ref (normalisation) and the pretrained behaviour policy
-# for Setting C datasets (behavior: policy). policy.pt lands in results/baselines/sac_mujoco/env_id=<env>_seed=<k>/
-base: configs/baselines/sac.yaml
-results_dir: results
-n_seeds: 3
-grid:
-  env_id: [Hopper-v5, HalfCheetah-v5]

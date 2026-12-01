@@ -1,0 +1,4 @@
+# One full-size run (N = 3K, Qwen2.5-0.5B, 1 seed). Read total_s / wm_train_s in run.json before the pilot.
+base: configs/sokoban/base.yaml
+results_dir: results/runs
+n_seeds: 1

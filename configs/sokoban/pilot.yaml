@@ -1,0 +1,8 @@
+# Data x capacity pilot: N {1K, 3K, 10K} x Qwen2.5 {0.5B, 1.5B} x 3 seeds (18 runs). Small N so the model errs
+# (the CNN pilot showed near-perfect models and no exploitation at N >= 10K). Exploratory: no scaling law from it.
+base: configs/sokoban/base.yaml
+results_dir: results/runs
+n_seeds: 3
+grid:
+  N: [1000, 3000, 10000]
+  model_name: [Qwen/Qwen2.5-0.5B, Qwen/Qwen2.5-1.5B]

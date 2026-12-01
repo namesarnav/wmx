@@ -1,9 +1,9 @@
 """Phase-0 analysis and plots for exact tabular sweeps (README §3, Setting A). Reads finished runs only.
-  python scripts/tabular_report.py analyze configs/tabular/controls.yaml
+  python scripts/tabular_report.py analyze configs/exploratory-study-0/controls.yaml
       -> results/analysis/tabular/<sweep>/runs.csv    one row per run (per-run summary, below)
                                           cells.csv   mean and 95% bootstrap CI over seeds per (condition, N)
                                           curves.csv  same per (condition, N, step)
-  python scripts/tabular_report.py plot configs/tabular/controls.yaml   -> curves.png, summary.png (from the CSVs)
+  python scripts/tabular_report.py plot configs/exploratory-study-0/controls.yaml   -> curves.png, summary.png (from the CSVs)
 
 Ranking inversion vs systematic overestimation (per run, over its checkpoints):
   inversion_frac  share of checkpoint pairs i < j, both returns moved, where model and truth disagree on the direction

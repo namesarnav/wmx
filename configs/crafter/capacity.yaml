@@ -1,9 +1,0 @@
-# D2 world-model capacity at N = 300k, H = 15 (held-out level 2: the largest size). Exact parameter counts are logged
-# as P; VERIFY that xs..l span roughly 1M..20M parameters (the master prompt's proposed range).
-base: configs/crafter/base.yaml
-results_dir: results/runs
-n_seeds: 3
-set: {N: 300000}
-grid:
-  size: [xs, s, m, l]
-held_out: {size: [l]}

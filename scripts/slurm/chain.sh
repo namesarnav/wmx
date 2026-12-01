@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Dependency-aware SLURM submission: every sweep is one array job that starts only after the previous one succeeded.
 # Usage: scripts/slurm/chain.sh [--gpu] SWEEP.yaml [SWEEP.yaml ...]
-#   e.g. scripts/slurm/chain.sh --gpu configs/hopper/debug.yaml configs/hopper/pilot.yaml
+#   e.g. scripts/slurm/chain.sh --gpu configs/sokoban/debug.yaml configs/sokoban/pilot.yaml
 # Fill the VERIFY lines of scripts/slurm/array*.sbatch first; export SIF to run inside the container.
 # EXTRA="--group 3" / "--max-concurrent 20" is passed to every sweep. Nothing is submitted until you run this.
 source "$(dirname "$0")/../run/_common.sh"

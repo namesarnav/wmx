@@ -1,12 +1,11 @@
-"""Scaling-law analysis across settings (master prompt §29-38, §53, §55). Reads analysis tables only; trains nothing.
-  python scripts/scaling.py fit DIR [DIR ...] [--out OUT]   fits, held-out levels 1-4 and 6, normalisation, collapse
-  python scripts/scaling.py reference [--out OUT]          J_ref per env from the true-simulator SAC runs
-  python scripts/scaling.py plot [--out OUT]               paper figures 1-5, 7-9 (figure 6: study e2 / m1 / m2)
+"""Scaling-law analysis for both settings (maze, Sokoban). Reads analysis tables only; trains nothing.
+  python scripts/scaling.py fit DIR [DIR ...] [--out OUT]   fits, held-out levels 1-4, normalisation, collapse
+  python scripts/scaling.py plot [--out OUT]               figures 1-5, 7-9 (figure 6: study e2 / m1 / m2)
   python scripts/scaling.py tables [--out OUT]             LaTeX tables (fits, prediction, normalised, compute, status)
   python scripts/scaling.py compute [--out OUT]            runtime / compute report from every run.json and train.json
   python scripts/scaling.py status [--out OUT]             completion status of every sweep (done/failed/started/todo)
 DIR holds runs.csv + checkpoints.(csv|parquet) from scripts/study.py (tabular) or scripts/neural_report.py (neural),
-e.g. results/analysis/study/e3 results/analysis/continuous/hopper results/analysis/crafter.
+e.g. results/analysis/study/e3 results/analysis/presentation/m4 results/analysis/sokoban.
 Held-out runs (config field held_out, fixed in the sweep files before any result) never enter fitting, form selection
 or normalisation estimates. Form selection: leave-one-configuration-out CV on training configurations only.
 Default OUT: results/analysis/scaling. Settings: configs/study/analysis.yaml (n_boot_fit, fit_frac, decline_frac).
@@ -23,7 +22,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yaml
-from scipy.optimize import curve_fit
 
 sys.path.insert(0, str(Path(__file__).parent))
 from sweep import expand, state  # noqa: E402
@@ -57,7 +55,7 @@ def load(dirs: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
             pd.read_csv(d / "checkpoints.csv")
         if "condition" in r:
             r = r[r.condition == "learned"]
-        u = pd.DataFrame(dict(run=r.run, source=d.name, env=d.name + "/" + r.env.astype(str), env_id=r.env.astype(str),
+        u = pd.DataFrame(dict(run=r.run, source=d.name, env=d.name + "/" + r.env.astype(str),
                               arch=r["arch"].astype(str) if "arch" in r else "tabular",
                               N=pick(r, "N"), P=pick(r, "P_exact"), seed=r.seed,
                               held_out=r.held_out.fillna(False).astype(bool) if "held_out" in r else False,
@@ -205,59 +203,12 @@ def level4(ck: pd.DataFrame) -> list[dict]:
     return rows
 
 
-# ------------------------------------------------------------------ level 6: architecture generalisation
-def _shared(tr: pd.DataFrame, y: str, archs: list[str]):
-    """c_arch + a_arch (N/X0)^-alpha with ONE alpha shared across architectures."""
-    k = {a: i for i, a in enumerate(archs)}
-    f = lambda X, al, *ca: np.array(ca[0::2])[X[1].astype(int)] + np.array(ca[1::2])[X[1].astype(int)] * (X[0] / X0) ** -al
-    X = np.vstack([tr.N.to_numpy(float), tr.arch.map(k).to_numpy(float)])
-    try:
-        p, _ = curve_fit(f, X, tr[y].to_numpy(float), p0=[0.5] + [0.0, 1.0] * len(archs), maxfev=20000)
-    except (RuntimeError, ValueError):
-        return None
-    return lambda d: f(np.vstack([d.N.to_numpy(float), d.arch.map(k).to_numpy(float)]), *p)
-
-
-def level6(R: pd.DataFrame, y: str) -> list[dict]:
-    rows = []
-    for env, g in R[R[y].notna()].groupby("env"):
-        archs = sorted(g.arch.unique())
-        if len(archs) < 2:
-            continue
-        sh = _shared(g[~g.held_out], y, archs)
-        for a in archs:
-            tgt = g[g.arch == a]
-            test = tgt[tgt.held_out] if tgt.held_out.any() else tgt
-            zs = fit_joint("N_only", g[(g.arch != a) & ~g.held_out], y)
-            sp = fit_joint("N_only", tgt[~tgt.held_out], y)
-            for name, fn in (("zero_shot (other architectures only)", zs and zs[1]),
-                             ("shared_exponent (arch-specific coefficients)", sh),
-                             ("architecture_specific", sp and sp[1] if tgt.held_out.any() else None)):
-                if fn is not None:
-                    rows.append(dict(env=env, arch=a, model=name, test="held-out runs" if tgt.held_out.any() else
-                                     "all runs (no held-out runs)", **predictive(test[y], fn(test))))
-    return rows
-
-
 # ------------------------------------------------------------------ normalisation and collapse
-def reference(out: Path) -> None:
-    """J_ref per env = mean over seeds of the FINAL evaluation of the true-simulator SAC runs (an independently trained
-    reference policy, not an optimum; the retrospective best checkpoint is deliberately not used)."""
-    rows = []
-    for f in Path("results/baselines").rglob("metrics.csv"):
-        if (f.parent / "done").exists():
-            c = yaml.safe_load((f.parent / "config.yaml").read_text())
-            rows.append(dict(env=c["env_id"], seed=c["seed"], J_final=pd.read_csv(f).true_return.iloc[-1]))
-    t = pd.DataFrame(rows, columns=["env", "seed", "J_final"])
-    t.groupby("env").J_final.agg(J_ref="mean", n_seeds="count").reset_index().to_csv(out / "reference.csv", index=False)
-    print(t.groupby("env").J_final.mean())
-
-
-def normalized(R: pd.DataFrame, out: Path) -> pd.DataFrame:
-    ref = pd.read_csv(out / "reference.csv").set_index("env").J_ref if (out / "reference.csv").exists() else pd.Series()
-    J_ref = R.ceiling.where(R.ceiling.notna(), R.env_id.map(ref))          # env = source/env_id: one group per source
+def normalized(R: pd.DataFrame) -> pd.DataFrame:
+    """J_ref = the logged ceiling (exact optimum for the maze, BFS-solver return for Sokoban); NaN = not normalised."""
+    J_ref = R.ceiling
     n = R[["run", "env", "arch", "N", "P", "H", "seed", "held_out"]].assign(J_ref=J_ref, J_ref_source=np.where(
-        R.ceiling.notna(), "ceiling (optimum or reward bound)", np.where(J_ref.notna(), "SAC reference", "none")))
+        R.ceiling.notna(), "ceiling (optimum)", "none"))
     for y in ("peak_improve", "eps_obs", "max_gap_increase", "drawdown"):
         n[f"{y}_norm"], n["valid"] = normalize(R.J0_true + R[y], R.J0_true, J_ref)
     return n
@@ -305,11 +256,10 @@ def fit(dirs: list[str], out: Path) -> None:
                        ("exponents", ex), ("curve_forms", sum((
                            [dict(env=e, arch=a, **r) for r in curve_forms(c)] for (e, a), c in C.groupby(["env", "arch"])),
                            [])), ("level4_optimization", level4(C)),
-                       ("level6_architecture", sum((level6(R, y) for y in RESPONSES if y != "onset"), [])),
                        ("collapse", collapse(C))):
         pd.DataFrame(rows).to_csv(out / f"{name}.csv", index=False)
         print(out / f"{name}.csv", len(rows))
-    normalized(R, out).to_csv(out / "normalized.csv", index=False)
+    normalized(R).to_csv(out / "normalized.csv", index=False)
     (out / "inputs.json").write_text(json.dumps(dict(dirs=dirs, settings=P), indent=1, default=str))
 
 
@@ -406,8 +356,7 @@ def plot(out: Path) -> None:
                     fmt="o", capsize=2)
         ax.set(yticks=range(len(ex)), yticklabels=ex.label, xlabel="power_c exponent (95% hierarchical bootstrap)")
         ax.tick_params(axis="y", labelsize=5)
-    _save(fig, out, "fig8_cross_architecture", "overlapping intervals do not establish a shared exponent; see "
-          "level6_architecture.csv for held-out shared vs specific comparisons")
+    _save(fig, out, "fig8_exponents", "overlapping intervals do not establish a shared exponent")
     # Fig 9: failure regimes: residuals of the chosen forms + censoring / non-exploiting counts
     fig, axs = plt.subplots(1, 2, figsize=(8, 3))
     if hp is None or hp.empty or R is None:
@@ -428,7 +377,7 @@ def plot(out: Path) -> None:
 
 
 def tables(out: Path) -> None:
-    for name in ("predictive_summary", "exponents", "cv_selection", "level6_architecture", "collapse", "normalized",
+    for name in ("predictive_summary", "exponents", "cv_selection", "collapse", "normalized",
                  "compute", "status"):
         t = _read(out, name)
         if t is not None:
@@ -437,9 +386,9 @@ def tables(out: Path) -> None:
     rows = []
     for f in sorted(Path("configs").glob("*/base.yaml")):
         c = yaml.safe_load(f.read_text())
-        rows.append(dict(config=str(f.parent.name), task=c.get("task"), env=c.get("env_id", c.get("map", "")),
-                         arch=c.get("arch", c.get("size", "")), N=c.get("N"), P=c.get("P", ""), H=c.get("H", ""),
-                         gamma=c.get("gamma"), budget=c.get("iters", c.get("updates", c.get("steps", c.get("ac_steps"))))))
+        rows.append(dict(config=str(f.parent.name), task=c.get("task"), env=c.get("map", c.get("size", "")),
+                         model=c.get("model_name", "tabular"), N=c.get("N"), H=c.get("H", ""), gamma=c.get("gamma"),
+                         budget=c.get("updates", c.get("steps"))))
     t = pd.DataFrame(rows)
     t.to_csv(out / "configurations.csv", index=False)
     (out / "configurations.tex").write_text(t.to_latex(index=False, na_rep="--"))
@@ -451,10 +400,10 @@ def compute(out: Path) -> None:
         j = json.loads(f.read_text())
         m = j.get("model", {}) if isinstance(j.get("model"), dict) else {}
         rows.append(dict(sweep=str(f.parent.parent), run=f.parent.name, total_s=j.get("total_s"),
-                         wm_train_s=m.get("train_s"), policy_s=j.get("sac_s", j.get("ppo_s", j.get("optimise_s"))),
+                         wm_train_s=m.get("train_s"), policy_s=j.get("ppo_s", j.get("optimise_s")),
                          eval_s=j.get("eval_s", j.get("evaluate_s")), data_s=j.get("data_s", j.get("setup_s")),
                          synthetic_per_s=j.get("synthetic_per_s"), peak_gpu_mb=j.get("peak_gpu_mb"),
-                         params=m.get("params_member", m.get("params"))))
+                         params=m.get("P")))
     t = pd.DataFrame(rows)
     t.to_csv(out / "compute_runs.csv", index=False)
     if len(t):
@@ -479,7 +428,7 @@ def status(out: Path) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("command", choices=("fit", "reference", "plot", "tables", "compute", "status"))
+    p.add_argument("command", choices=("fit", "plot", "tables", "compute", "status"))
     p.add_argument("dirs", nargs="*")
     p.add_argument("--out", type=Path, default=OUT)
     a = p.parse_args()

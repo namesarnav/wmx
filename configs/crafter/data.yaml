@@ -1,7 +1,0 @@
-# D1 data scaling at size s, H = 15 (held-out level 1: the largest N). Models shared with grid.yaml where cells match.
-base: configs/crafter/base.yaml
-results_dir: results/runs
-n_seeds: 3
-grid:
-  N: [50000, 100000, 300000, 1000000]
-held_out: {N: [1000000]}

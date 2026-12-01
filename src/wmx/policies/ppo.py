@@ -1,7 +1,7 @@
 """PPO (clipped surrogate) with GAE, for policies trained only on frozen-world-model transitions.
 
 The surrogate loss is a training objective, never a return: evaluation returns are computed separately
-(train/sokoban_wm.py). Advantages handle the two ways a step can end a trajectory differently:
+(train/sokoban.py). Advantages handle the two ways a step can end a trajectory differently:
   terminal   (model says done, or the invalid-state convention terminates): no bootstrap
   truncation (time limit, or the end of an H-step rollout segment): bootstrap with V(successor)
 delta_t = r_t + gamma (1 - term_t) V(s'_t) - V(s_t),  A_t = delta_t + gamma lam (1 - term_t)(1 - cut_t) A_{t+1},
@@ -10,9 +10,31 @@ new trajectory).
 """
 import torch
 from torch import nn
+from torch.distributions import Categorical
 from torch.nn import functional as F
 
-from wmx.models.rssm import mlp
+
+def mlp(inp: int, hidden: int, out: int, layers: int) -> nn.Sequential:
+    mods: list[nn.Module] = []
+    for i in range(layers):
+        mods += [nn.Linear(inp if i == 0 else hidden, hidden), nn.LayerNorm(hidden), nn.SiLU()]
+    return nn.Sequential(*mods, nn.Linear(hidden, out))
+
+
+class DiscreteActor(nn.Module):
+    """pi(.|s) = (1 - unimix) softmax(logits) + unimix / A  (> 0 everywhere, so KL to pi0 is finite). pi0 and pi share
+    the class; KL(pi || pi0) per state is torch.distributions.kl_divergence(pi(s), pi0(s))."""
+
+    def __init__(self, inp: int, hidden: int, n_actions: int, unimix: float):
+        super().__init__()
+        self.net, self.unimix, self.n_actions = mlp(inp, hidden, n_actions, 2), unimix, n_actions
+
+    def forward(self, s: torch.Tensor) -> Categorical:
+        return Categorical(probs=(1 - self.unimix) * self.net(s).softmax(-1) + self.unimix / self.n_actions)
+
+    def log_prob_data(self, s: torch.Tensor, a: torch.Tensor) -> torch.Tensor:
+        """Log-likelihood of dataset actions a (...,) int64."""
+        return self(s).log_prob(a)
 
 
 class Critic(nn.Module):

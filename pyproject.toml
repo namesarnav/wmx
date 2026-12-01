@@ -7,21 +7,18 @@ authors = [
     { name = "Arnav Verma", email = "arnavverma522@gmail.com" }
 ]
 requires-python = ">=3.11,<3.12"
-# core: tabular (Setting A), Sokoban (B), Pendulum (C), analysis. Extras: MuJoCo (Hopper, HalfCheetah), Crafter (D).
+# maze (exact tabular world model) and Sokoban (Qwen text world model + LoRA), analysis.
 dependencies = [
   "torch>=2.5",
   "numpy>=1.26",
-  "gymnasium>=1.0",
+  "transformers>=4.45",
+  "peft>=0.13",
   "pyyaml>=6.0",
   "pandas",
   "pyarrow",
   "scipy",
   "matplotlib",
 ]
-
-[project.optional-dependencies]
-mujoco = ["gymnasium[mujoco]>=1.0"]
-crafter = ["crafter>=1.8"]
 
 [build-system]
 requires = ["poetry-core>=2.0"]

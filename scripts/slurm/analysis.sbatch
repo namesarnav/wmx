@@ -1,6 +1,6 @@
 #!/bin/bash
 # CPU job running one analysis command, e.g. after a chain:
-#   sbatch --dependency=afterok:JOBID scripts/slurm/analysis.sbatch scripts/scaling.py fit results/analysis/crafter
+#   sbatch --dependency=afterok:JOBID scripts/slurm/analysis.sbatch scripts/scaling.py fit results/analysis/sokoban
 #SBATCH --job-name=wmx-analysis
 #SBATCH --output=results/slurm/analysis_%j.out
 #SBATCH --time=04:00:00
