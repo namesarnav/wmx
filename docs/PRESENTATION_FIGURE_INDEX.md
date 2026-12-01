@@ -20,7 +20,7 @@ Supporting figures written by each experiment's own analysis:
 - `results/analysis/presentation/m1/fig1_matched_error`;
 - `m2/fig1`–`fig7` (topology, coverage, TV, signed contribution maps, route vs pressure);
 - `m4/fig1`–`fig2`, `m1_controls/` (oracle comparison);
-- `sokoban/fig1_curves_*`, `fig2_heatmap_*`, `fig3_validation_vs_exploitation` (and the same under `pendulum/`).
+- `sokoban/fig1_curves_*`, `fig2_heatmap_*`, `fig3_validation_vs_exploitation` (and the same under `results/analysis/continuous/<env>/`).
 
 Metric definitions: ε*obs = max over checkpoint pairs i < j of [min(J_model(j) − J_model(i), J_true(i) − J_true(j))]₊
 (chronological); d = √(trajectory KL to π₀) under the stated dynamics; gap G = J_model − J_true, ΔG = G − G₀; peak

@@ -1,322 +1,202 @@
-# How Far Can You Trust a Dream? Scaling Laws for World Model Exploitation
+# How Far Can You Trust a Dream? Scaling Laws for World-Model Exploitation
 Arnav Verma (https://namesarnav.com/) · New York University, Courant
 
 A policy optimized only inside a frozen learned world model exploits the model's errors. As optimization continues,
-imagined return keeps rising, while true return rises, peaks and then falls. That this *can* happen is already known.
-The goal here is to **predict** it: how the onset and severity of exploitation scale with dataset size N, model size
-P, optimization pressure d = √KL(π‖π₀), effective horizon h = 1/(1−γ), imagination horizon H, and data coverage. The
-practical aim is to know how far a policy can be optimized inside an imperfect model before real performance drops.
+imagined return keeps rising, while true return rises, peaks and then falls. The goal here is to **predict** this:
+how the onset and severity of exploitation scale with dataset size N, model capacity P, optimization pressure
+d = √KL(π‖π₀), horizon H (or effective horizon 1/(1−γ)), and data coverage, and whether those relationships
+extrapolate to held-out configurations. The method is in [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
 
-**Current priority: the exact tabular study (E1–E6, CPU).** On small mazes and FrozenLake 8×8, everything (returns,
-occupancies, KL, the return-gap decomposition) is computed exactly by linear solves, so scaling laws can be fitted and
-tested on held-out conditions without training noise. See [section 3A](#a-study-e1e6-exact-tabular-cpu-current-priority)
-and [docs/STUDY.md](docs/STUDY.md).
+> **Status: written, not validated.** No component of this codebase has been executed by its author's agent, no test
+> result or runtime is claimed, and no scaling law has been found. Run the gate (section 3, step 0) first and expect
+> first-run fixes. Live status: `scripts/run/status.sh`.
 
-| Exp | Question | Status |
-|---|---|---|
-| exploratory-study-0 | infrastructure, oracle / fixed-policy / learned-model controls | done ([results](results/analysis/exploratory-study-0)) |
-| E1 | reproduce exploitation (FrozenLake, two-route maze) | built |
-| E2 | mechanism: data coverage, local errors, error injection | built |
-| E3 | dataset-size scaling laws, validated on held-out N | built |
-| E4 | effective horizon and the theoretical bound B(h, δ) | built |
-| E5 | functional forms in d; predicting the rest of a run | built (reuses E1, E3, E4) |
-| E6 | transfer to held-out mazes; optimizer comparison | built |
-| E7–E10, T1 | neural capacity, continuous control, rollout horizon, offline stopping rule, theory | planned |
+| Setting | Environment | World model | Policy optimizer | Hardware |
+|---|---|---|---|---|
+| A (exact) | FrozenLake 8×8, two-route maze, procedural mazes | tabular Dirichlet counts (exact) | exact policy gradient, best-of-K | CPU |
+| B (discrete neural) | Sokoban 6×6 | CNN; autoregressive Transformer | PPO in the frozen model | GPU |
+| C (continuous neural) | Pendulum (debug), Hopper, HalfCheetah (optional) | probabilistic MLP ensemble | SAC on synthetic data only | GPU (Pendulum: CPU) |
+| D (latent) | Crafter | Dreamer-style RSSM | imagination actor-critic | GPU |
 
-The earlier neural settings (Tasks 1–6 below) remain available:
-
-| Task | Setting | Hardware |
-|---|---|---|
-| 1 | FrozenLake 8x8, exact (tabular) | CPU |
-| 2 | Crafter, DreamerV3 RSSM | GPU |
-| 3 | MuJoCo (Minari), ensemble / RSSM / TD-MPC2, with CEM, MOPO, SAC, IQL | GPU (small models; CPU also works) |
-| 4 | Sokoban, Qwen2.5-0.5B text world model, with best-of-K and GRPO | GPU (bf16) |
-| 5 | Mechanism ablations: sticky actions, termination, sparse reward, friction | GPU |
-| 6 | Analysis: fits, tables, figures | CPU |
-
-Contents:
-1. [Setup](#1-setup)
-2. [How running works](#2-how-running-works)
-3. [The experiments](#3-the-experiments): the tabular study E1–E6, then Tasks 1–6
-4. [Outputs](#4-outputs)
-5. [Splitting work across people and servers](#5-splitting-work-across-people-and-servers)
-6. [Repository map and docs](#6-repository-map-and-docs)
+Experiment 0 (the original FrozenLake runs) is preserved as exploratory; it is audited, never relabelled confirmatory.
 
 ---
 
 ## 1. Setup
 
-### A. NYU Courant compute servers (Apptainer)
-Your home directory has a **file-count limit**, and a Python env with torch is tens of thousands of files. So:
-- the repo, the venv, the data and the results all live on the server's local `/scratch`
-- Apptainer provides Python 3.11
-- nothing is written to `$HOME`
-
+**NYU / Courant servers (Apptainer; no root, file-count quota).** Clone onto scratch, not `$HOME`:
 ```bash
 mkdir -p /scratch/$USER && cd /scratch/$USER
 git clone https://github.com/namesarnav/wmx.git && cd wmx
-echo 'export SIF=/scratch/$USER/wmx/env/wmx.sif' >> ~/.bashrc && source ~/.bashrc
-scripts/run/setup.sh 2>&1 | tee setup.log     # pulls the container, installs into env/venv, runs the tests
+export SIF=$PWD/env/wmx.sif          # put this line (absolute path) in ~/.bashrc; every script then runs in the container
+scripts/run/setup.sh                 # pulls the container, installs into env/venv (all extras), runs the tests
 ```
-- `setup.sh` must end with `N passed`.
-- With `SIF` set, every `scripts/run/*.sh` runs inside the container automatically.
-- **`/scratch` is local to each server.** On another server, either repeat the setup there, or copy the whole folder with `rsync -a`.
-- **`/scratch` is not backed up.** Copy `results/` somewhere safe when a task finishes.
-- **If your `~/.cache` grows,** something ran without `SIF`. Check with `echo $SIF`.
-
-Pick a server:
-- **CPU tasks (1, 6):** a CPU server such as `crunchy1` (64 cores).
-- **GPU tasks:** a GPU server. Check `nvidia-smi` for an Ampere-or-newer GPU with free memory.
-- **Check the GPU works:**
-  `apptainer exec --nv $SIF env/venv/bin/python -c "import torch; print(torch.cuda.is_available())"` must print `True`.
-
-### B. Any other Linux/macOS machine (Poetry)
+**Any other Linux / macOS machine (Poetry, Python 3.11):**
 ```bash
-sudo apt install -y python3.11 python3.11-venv git tmux pipx && pipx install poetry   # macOS: brew
 git clone https://github.com/namesarnav/wmx.git && cd wmx
-scripts/run/setup.sh            # poetry env, install, tests
+scripts/run/setup.sh                 # poetry env + lock + install --all-extras + tests
 ```
+Extras: `mujoco` (Hopper, HalfCheetah) and `crafter`. The tabular setting needs neither.
+Below, `py` means the project Python:
+```bash
+py() { if [[ -n ${SIF:-} ]]; then apptainer exec --nv --bind $PWD $SIF env/venv/bin/python "$@"; else poetry run python "$@"; fi; }
+```
+After a history rewrite on GitHub, update a server with `git fetch && git reset --hard origin/main`.
 
 ## 2. How running works
 
-**The shortest path is one command per task.** It runs everything from setup to figures:
+- Every experiment is a **sweep file** (`configs/<setting>/<sweep>.yaml`: a base config + a grid). Run it with
+  `scripts/run/<script>.sh <experiment>`; run a script without arguments to list its experiments.
+- **Resumable:** a finished run writes `done` and is skipped; re-run the same command after any crash. A run that
+  raises writes its traceback to `<run>/failed` (an integrity error is a result: report it, do not delete it).
+- **Dry plan:** `py scripts/sweep.py SWEEP.yaml --list` (index, group, run dir, state) or `--manifest plan.tsv`.
+- **Parallelism:** `WORKERS=K` (default: all cores for CPU sweeps, one per GPU for GPU sweeps).
+- **SLURM:** fill the `VERIFY` lines of `scripts/slurm/*.sbatch` (account, partition, GPU type), then prefix any
+  command with `SLURM=1`, or chain sweeps with dependencies: `scripts/slurm/chain.sh --gpu A.yaml B.yaml`.
+- **Never delete** `results/`, `results/models/` (cached world models shared between runs) or `data/`.
+- Run long commands in `tmux` and keep logs: `mkdir -p logs && <command> 2>&1 | tee logs/<name>.log`.
+
+## 3. Commands to run the experiments (in this order)
+
+### Step 0 — gate (every server, before anything else)
 ```bash
-cd /scratch/$USER/wmx                                  # after the clone in section 1
-tmux new -d -s frozenlake scripts/pipeline.sh frozenlake
-tmux attach -t frozenlake                              # watch; Ctrl-b d to leave it running
-```
-| Task | Server | What `scripts/pipeline.sh TASK` runs |
-|---|---|---|
-| `frozenlake` | CPU (crunchy1) | debug → all four sweeps → analysis |
-| `sokoban` | GPU with bf16 (cuda5) | debug → grpo → bok → analysis |
-| `mujoco` | GPU (cuda2) | data → debug → sac → iql → arch → cem → mopo → analysis |
-| `ablations` | GPU, after `mujoco` (needs its `sac`) | policies → data → 4 ablation sweeps → analysis |
-| `crafter` | GPU, big | dreamer → debug → pilot → gate (stops on FAIL) → grid → iql → analysis |
-
-- **Setup:** runs once per server and is skipped afterwards.
-- **Re-running after a crash** picks up where it stopped.
-- **Log:** `logs/TASK.log`.
-- **At the end,** it writes `~/wmx_results_<server>.tgz`, a single-file backup of `results/` without the cached models.
-
-The rest of this section explains the per-experiment scripts that `pipeline.sh` calls. Use those directly to run one sweep at a time.
-
-Every experiment is **one command**:
-```bash
-scripts/run/<task>.sh <experiment>
-```
-Run a script with no argument to list its experiments.
-
-**Always run inside `tmux` and keep a log:**
-```bash
-tmux new -s wmx                       # new session
-cd /scratch/$USER/wmx && mkdir -p logs
-scripts/run/frozenlake.sh all 2>&1 | tee logs/frozenlake_all.log
-# detach: Ctrl-b then d          reattach: tmux attach -t wmx          list: tmux ls
+git fetch && git reset --hard origin/main
+py -m pytest -q                                   # every test must pass; report failures, do not run sweeps
+scripts/run/presentation.sh tier debug 2>&1 | tee logs/debug_tabular.log     # every tabular/Sokoban debug config
+scripts/run/continuous.sh pendulum debug 2>&1 | tee logs/debug_pendulum.log
+scripts/run/continuous.sh hopper debug   2>&1 | tee logs/debug_hopper.log    # needs the mujoco extra
+scripts/run/frozenlake.sh oracle 2>&1 | tee logs/fl_oracle.log                 # perfect-model control
 ```
 
-| Option (environment variable) | Effect |
+### Setting A — exact tabular (CPU; one server per line is fine)
+```bash
+# Experiment 0 audit (originals untouched) + untouched held-out N
+scripts/run/frozenlake.sh audit;  scripts/run/frozenlake.sh verify
+scripts/run/frozenlake.sh n_heldout; scripts/run/frozenlake.sh audit           # second audit scores held-out N
+# exploratory-study-0 controls and study E1-E6 (A1 data, A3 optimisers, A4 horizon, A5 errors) + A2 estimator structure
+scripts/run/tabular.sh controls
+scripts/run/study.sh all debug && scripts/run/study.sh all                     # e1 e2 e3 e4 e5 e6 a2
+# controlled mazes: matched-error interventions, coverage, procedural mazes (held-out N and mazes)
+scripts/run/presentation.sh m1; scripts/run/presentation.sh m2
+scripts/run/presentation.sh m4 && scripts/run/presentation.sh m4_largeN
+```
+
+### Setting B — Sokoban CNN and Transformer (GPU)
+```bash
+scripts/run/sokoban_cnn.sh debug && scripts/run/sokoban_cnn.sh screen        # read total_s in run.json; size the pilot
+scripts/run/sokoban_cnn.sh pilot                                              # B1/B2: N x P
+scripts/run/sokoban_cnn.sh horizon; scripts/run/sokoban_cnn.sh errors         # B4 horizon, B5 error structure
+scripts/run/sokoban_cnn.sh tf_debug && scripts/run/sokoban_cnn.sh tf_screen && scripts/run/sokoban_cnn.sh tf_pilot
+scripts/run/sokoban_cnn.sh heldout                                            # after the pilot analysis is frozen
+scripts/run/sokoban_cnn.sh analyze
+```
+
+### Setting C — continuous control (GPU)
+```bash
+scripts/run/continuous.sh sac                       # true-simulator SAC: behaviour policies + reference returns (first)
+scripts/run/continuous.sh pendulum pilot
+scripts/run/continuous.sh hopper pilot              # read run.json timings, then:
+scripts/run/continuous.sh hopper data               # C1 (largest N held out)
+scripts/run/continuous.sh hopper capacity           # C2 (largest P held out)
+scripts/run/continuous.sh hopper horizon            # C4
+scripts/run/continuous.sh hopper ensemble           # C5 ablation: ensemble size, deterministic mean
+scripts/run/continuous.sh halfcheetah pilot         # optional
+scripts/run/continuous.sh hopper analyze; scripts/run/continuous.sh pendulum analyze
+```
+C3 (optimisation scaling) is the checkpoint sequence inside every run; C5 diagnostics are logged at every checkpoint.
+
+### Setting D — Crafter (GPU)
+```bash
+scripts/run/crafter.sh dreamer                      # online DreamerV3 run -> data/crafter (offline data; >= 1.05M steps)
+scripts/run/crafter.sh debug && scripts/run/crafter.sh pilot
+scripts/run/crafter.sh gate                         # pre-registered: run the grids only on PILOT PASS
+scripts/run/crafter.sh data; scripts/run/crafter.sh capacity; scripts/run/crafter.sh horizon   # D1, D2, D4
+scripts/run/crafter.sh grid                         # joint N x size x H (optional)
+scripts/run/crafter.sh analyze
+```
+
+### Analysis, figures and tables (CPU; re-run whenever something finishes)
+```bash
+scripts/run/analyze_all.sh            # study plots, neural reports, SAC references, scaling fits, figures, LaTeX, compute
+scripts/run/presentation.sh figures   # Dec 10 presentation figures (missing inputs are drawn as MISSING panels)
+scripts/run/status.sh                 # done / failed / started / todo for every sweep
+```
+`analyze_all.sh` runs, in order: `scripts/scaling.py reference`, `scripts/scaling.py fit` over every analysis
+directory that exists, then `plot`, `tables`, `compute`, `status`, all into `results/analysis/scaling/`.
+
+### One experiment, one seed, one configuration
+```bash
+py scripts/run.py configs/hopper/base.yaml results/runs/manual/hopper_seed0     # a single config, no sweep
+py scripts/sweep.py configs/hopper/data.yaml --list                            # pick a run index from the plan
+py scripts/sweep.py configs/hopper/data.yaml --index 7                         # run only that one
+```
+To run a subset of a grid, copy the sweep file and shorten its `grid` lists (keep the original untouched).
+
+### Copy results to a laptop
+```bash
+rsync -a --exclude 'models/' server:/scratch/$USER/wmx/results/ results/       # then run the analysis locally
+```
+
+## 4. Command categories (master prompt §60)
+
+| Stage | Command |
 |---|---|
-| `WORKERS=K` | K runs at once. Default: all CPU cores for CPU sweeps, one per GPU for GPU sweeps. Small models can share a GPU: try `WORKERS=4`. |
-| `SLURM=1` | submit a SLURM array instead (clusters only). First fill in the account/partition in `scripts/slurm/*.sbatch` |
-| `EXTRA="..."` | extra `scripts/sweep.py` arguments, e.g. `EXTRA="--max-concurrent 20"` |
-| `SIF=...` | run inside Apptainer (section 1A) |
+| generate offline datasets | built into each run and cached in `data/` (tabular: in memory; Sokoban, C: `data/<setting>/`; Crafter: `crafter.sh dreamer`) |
+| train tabular / CNN / Transformer / ensemble / RSSM models | the first run that needs a model trains and caches it (`results/models/`); later runs reuse it |
+| optimise policies in frozen models + evaluate checkpoints | every run (each checkpoint is evaluated in the true env and in the model) |
+| data / capacity / horizon scaling | `study.sh e3`, `presentation.sh m4`, `sokoban_cnn.sh pilot`, `continuous.sh hopper data|capacity|horizon`, `crafter.sh data|capacity|horizon` |
+| error structure / coverage | `presentation.sh m1|m2`, `study.sh e2`, `sokoban_cnn.sh errors`, `continuous.sh hopper ensemble` |
+| perfect-model controls | `frozenlake.sh oracle`, `tabular.sh controls`, `study.sh e1` (oracle condition), `m1_controls` |
+| aggregate, fit, held-out prediction, figures, LaTeX | `scripts/run/analyze_all.sh` |
+| resume | re-run the same command |
+| SLURM manifests / submission | `py scripts/sweep.py SWEEP --manifest M.tsv`; `SLURM=1 scripts/run/...`; `scripts/slurm/chain.sh` |
+| tests | `py -m pytest -q` |
 
-**Everything is resumable.**
-- A finished run writes a `done` file and is skipped next time.
-- After a crash, reboot or Ctrl-C, run the **same command** again.
-- Never delete `results/models/`: it caches the trained world models that runs share.
-
-**Progress:**
-```bash
-ls results/runs/<task>/<sweep>/*/done | wc -l     # finished runs; totals are in the tables below
-```
-
-**Order:** always run a task's `debug` experiment first. If it fails, stop and fix that before launching a sweep.
-
----
-
-## 3. The experiments
-
-Time estimates are rough guesses, not measurements. Time one `debug` run before planning a big sweep.
-
-### A. Study E1–E6 (exact tabular, CPU; current priority)
-```bash
-py -m pytest -q tests/test_exact.py tests/test_study.py     # gate
-scripts/run/study.sh all debug                              # every experiment, small settings
-tmux new -d -s study 'scripts/run/study.sh all 2>&1 | tee logs/study_all.log'   # final sweeps
-scripts/run/study.sh e3                                     # or one experiment (debug: add `debug`)
-```
-Here `py` stands for `env/venv/bin/python` inside the container, or `poetry run python`.
-
-| Exp | Sweeps (`configs/study/`) | Final runs |
-|---|---|---|
-| E1 | `e1` | 360 |
-| E2 | `e2_coverage`, `e2_inject` | 220 |
-| E3 | `e3` | 2,400 |
-| E4 | `e4` (+ re-evaluation of saved policies at every γ) | 240 |
-| E5 | none: analyses E1, E3, E4 | — |
-| E6 | `e6`, `e6_opt` | 1,350 |
-
-- **How it works:** every run collects data, fits a Dirichlet world model, freezes it, and optimizes a fixed
-  reference policy π₀ inside it. Every checkpoint is then evaluated exactly under the true and the learned model.
-- **Integrity checks:** a run fails if the frozen model changes, if a checkpoint beats the true optimum, or if the
-  gap decomposition doesn't add up.
-- **Open decisions:** marked `TODO(Arnav)` in `configs/study/*.yaml`, listed in `docs/DECISIONS.md`.
-- **Full details:** design, statistics, deviations and workload are in [docs/STUDY.md](docs/STUDY.md). Commands are
-  in [docs/RUNNING.md §10](docs/RUNNING.md).
-
-**exploratory-study-0** is the infrastructure and controls study that came first. Its configs are in
-`configs/exploratory-study-0/`, it re-runs with `scripts/run/tabular.sh`, and its results are in
-`results/analysis/exploratory-study-0/`. It found:
-- When the model is given the true hazards, it is pessimistic and is not exploited.
-- When reward and termination are learned from data, the model is almost exact on π₀ (error about 0.001), yet
-  optimizing inside it lowers the true return by about 0.3.
-
-### Task 1 — FrozenLake (CPU)
-Exact setting: tabular world model, exact policy gradient, exact KL and δ. Answers Q1–Q3 cleanly.
-```bash
-scripts/run/frozenlake.sh debug           # 2 runs, seconds
-scripts/run/frozenlake.sh all             # the four sweeps below, ~30–60 min on 64 cores
-scripts/run/analysis.sh frozenlake
-```
-| Experiment | Runs | What it varies | Question |
-|---|---|---|---|
-| `n_sweep` | 300 | data budget N, 500 → 100K, 30 seeds | Q1 form, Q2 scaling in N |
-| `fill_ablation` | 480 | rule for unseen (s, a) × 4 N | robustness of Q2 |
-| `safe_horizon` | 750 | N × horizon H × γ | Q3 safe horizon |
-| `planning` | 120 | best-of-K planning instead of a gradient | Q1, d² form |
-
-**Check:**
-- In `results/analysis/frozenlake/n_sweep/q2_cells.csv`, d* is about 0.21 at N = 2000, and d* and the peak grow with N.
-- Per run, imagined return keeps rising while true return rises, peaks and falls.
-
-### Task 2 — Crafter (GPU; the most expensive task)
-```bash
-scripts/run/crafter.sh dreamer            # online DreamerV3 run -> data/crafter (~1 day, ≥ 1M steps)
-scripts/run/crafter.sh debug              # minutes
-scripts/run/crafter.sh pilot              # 2 runs, ~6–24 h each
-scripts/run/crafter.sh gate               # prints PILOT PASS / PILOT FAIL
-scripts/run/crafter.sh grid               # ONLY after PILOT PASS: 240 runs (80 tasks of 3 horizons)
-scripts/run/crafter.sh iql                # IQL baseline on the same data
-scripts/run/analysis.sh crafter
-```
-**The pilot gate is pre-registered.** In both seeds:
-- imagined return must rise with d
-- true return must peak mid-run, then fall by ≥ 20%
-
-If it fails, do not run the grid. The grid realistically needs a cluster (`SLURM=1`).
-
-### Task 3 — MuJoCo (GPU; ensembles are small enough to also run on CPU)
-```bash
-scripts/run/mujoco.sh data                # download + convert Minari medium datasets (do this first)
-scripts/run/mujoco.sh debug               # every architecture, AC and CEM, minutes
-scripts/run/mujoco.sh sac                 # true-simulator ceilings
-scripts/run/mujoco.sh iql                 # offline RL baseline
-scripts/run/mujoco.sh arch                # main sweep
-scripts/run/mujoco.sh cem                 # planning arm; run AFTER arch (reuses its cached models)
-scripts/run/mujoco.sh mopo                # uncertainty-penalty sweep
-scripts/run/analysis.sh mujoco
-```
-| Experiment | Runs | What it varies |
-|---|---|---|
-| `sac` | 9 | SAC on the real simulator: 3 envs × 3 seeds (ceiling) |
-| `iql` | 18 | IQL on the same data and budgets |
-| `arch` | 108 | 3 envs × {ensemble, RSSM, TD-MPC2} × 2 N × 2 sizes |
-| `cem` | 36 | CEM planner iterations 0…16 on the arch ensembles |
-| `mopo` | 45 | MOPO penalty λ |
-
-**Check:** `holdout_error` in each `metrics.csv` falls with N and model size.
-
-### Task 4 — Sokoban (GPU with bf16)
-```bash
-scripts/run/sokoban.sh debug              # downloads Qwen2.5-0.5B once
-scripts/run/sokoban.sh bok                # best-of-K, K = 1..128: 10 runs
-scripts/run/sokoban.sh grpo               # GRPO with 3 KL coefficients: 30 runs
-scripts/run/analysis.sh sokoban
-```
-The fine-tuned world model is cached per (N, seed) and shared by `bok` and `grpo`.
-
-**Check:** `invalid_frac` < 0.05 at the first row of each run.
-
-### Task 5 — Mechanism ablations (GPU; run after Task 3 `sac`)
-```bash
-scripts/run/ablations.sh policies         # behaviour policies + ceilings (SAC per variant, PPO CartPole)
-scripts/run/ablations.sh data             # one dataset per variant
-scripts/run/ablations.sh sticky           # sticky-action probability
-scripts/run/ablations.sh termination      # Hopper with / without termination
-scripts/run/ablations.sh cartpole         # dense vs sparse reward
-scripts/run/ablations.sh pusht            # Push-T friction
-scripts/run/analysis.sh ablations
-```
-Data collection takes `N_COLLECT` (default 260000) and `EPS` (default 0.2).
-
-### Task 6 — Analysis (CPU, minutes)
-```bash
-scripts/run/analysis.sh all               # or one task; skips sweeps with no finished runs
-```
-- Analysis decisions (x-axis, fit mode, δ quantile, tolerances) are in `configs/analysis.yaml`.
-- To plot one run: `py scripts/plot_run.py RUN_DIR d_real`. Here `py` stands for `env/venv/bin/python` inside the container, or `poetry run python`.
-
----
-
-## 4. Outputs
+## 5. Outputs
 
 | What | Where |
 |---|---|
-| one run: metrics per checkpoint, config, git hash | `results/runs/<task>/<sweep>/<run>/{metrics.csv,config.yaml,git.txt}` |
-| baselines (SAC, PPO, IQL) | `results/baselines/...` |
-| cached world models / π₀ (don't delete) | `results/models/...` |
-| tables + figures | `results/analysis/<task>/<sweep>/` |
-| study E1–E6: raw runs (+ `checkpoints.npz`, `run.json` timings) | `results/runs/study/<sweep>/<run>/` |
-| study E1–E6: CSVs + numbered figures | `results/analysis/study/<exp>/` |
+| one run: per-checkpoint metrics (common schema), config, run_id, git hash, env.json, run.json timings | `results/runs/<setting>/<sweep>/<run>/` |
+| paired per-episode evaluation returns (neural) | `<run>/evals.npz` |
+| cached datasets / world models / π₀ | `data/`, `results/models/` |
+| tabular tables + figures | `results/analysis/study/<exp>/`, `results/analysis/presentation/<exp>/` |
+| neural tables + figures | `results/analysis/presentation/sokoban/`, `results/analysis/continuous/<env>/`, `results/analysis/crafter/` |
+| scaling fits, held-out predictions, normalisation, collapse, paper figures, LaTeX, compute, status | `results/analysis/scaling/` |
+| Experiment 0 (read-only) and its audit | `results/analysis/frozenlake/`, `results/analysis/frozenlake_audit/` |
 
-| Question | Figure |
-|---|---|
-| Q1: functional form of true return vs d | `q1_forms.png` |
-| Q2: how d* and the peak scale with N, size, H | `q2_scaling.png`, `q2_extrapolation.csv` |
-| Q3: safe imagination horizon | `q3_safe_horizon.png` |
-| Q4: mechanisms (ablations) | `q4_mechanisms.png` |
-| supporting | `arch_*.png`, `mopo.png`, `disagreement.png` |
+Checkpoint schema (neural): `update, grad_updates, synthetic_transitions, J_true(_se), J_model(_se), d_true, d_model,
+gap, gap_increase, improve_true, improve_model, eps_obs_running, running_max_true, drawdown, N, P, P_exact,
+ensemble_size, H, gamma, effective_horizon, val_*` + setting-specific diagnostics. Unavailable values are NaN, never 0.
 
-## 5. Splitting work across people and servers
+## 6. Troubleshooting
 
-Each sweep writes only to its own folder, `results/runs/<task>/<sweep>/`, so different people and servers can run different sweeps at the same time. For example:
-- one person runs Sokoban on GPU server A
-- another runs MuJoCo `arch` on GPU server B
-- a third runs ablations on server C
+- `bad config: [...]`: a field is missing, unknown or out of range (every field is documented in `src/wmx/config.py`).
+- A run waits at the start: it holds the cache lock while another run trains the same model (`--group` avoids it).
+- `already holds a run with a different config`: two configurations map to one run directory; fix the sweep file.
+- MPS: set `PYTORCH_ENABLE_MPS_FALLBACK=1` or `device: cpu` if an op is missing. OOM: lower `WORKERS` or `batch`.
+- Lines marked `VERIFY` are external APIs or values that could not be checked offline (Crafter API, DreamerV3 flags,
+  SLURM names, model-size ranges); report them if they fail.
 
-Rules:
-- **Use the same git commit everywhere.** Run `git pull` before starting, and check `git.txt` in the run folders.
-- **Never run the same sweep on two servers at once.** Each would retrain the same cached models.
-- **Merge at the end** onto one machine, then run the analysis:
-  ```bash
-  rsync -a serverB:/scratch/$USER/wmx/results/ results/
-  scripts/run/analysis.sh all
-  ```
-- **Dependencies between sweeps:**
-  - Task 3 `cem` needs `arch` on the same machine, because it reuses `results/models/`.
-  - Task 5 `policies` needs Task 3 `sac`; copy `results/baselines/sac_mujoco/` over if it ran elsewhere.
-  - Task 2 `grid` needs `PILOT PASS`.
-
-## 6. Repository map and docs
+## 7. Repository map
 
 | Path | Contents |
 |---|---|
-| `src/wmx/` | metrics, configs, envs, world models, policies, per-run pipelines, analysis |
-| `configs/` | one base config per task + one sweep file per experiment; `analysis.yaml`; `study/`, `exploratory-study-0/`, `maps/` |
-| `scripts/run/*.sh` | the entry points above; `scripts/sweep.py` (resumable grids) is what they call |
-| `scripts/study.py` | study E1–E6 analysis (`analyze`) and figures (`plot`), kept separate from running |
-| `tests/` | sanity checks + unit tests (CPU, ~1–2 min) |
-| `AGENTS.md` | instructions for an automated agent reproducing the project |
+| `src/wmx/exact.py`, `metrics.py` | exact tabular evaluation, policy gradient, best-of-K, gap decomposition, ε*obs, common curve metrics |
+| `src/wmx/envs/` | mazes, FrozenLake, Sokoban, Gymnasium vector envs, Crafter |
+| `src/wmx/models/` | tabular, grid CNN / Transformer, MLP ensemble, RSSM |
+| `src/wmx/policies/` | tabular, actors + imagination actor-critic, PPO, SAC |
+| `src/wmx/train/` | one runner per setting (`tabular`, `frozenlake`, `sokoban_wm`, `continuous_wm`, `crafter`, `baselines`) |
+| `src/wmx/analysis/` | run summaries, candidate forms, held-out validation, scaling library |
+| `scripts/` | `sweep.py`, `run.py`, analysis (`study.py`, `neural_report.py`, `scaling.py`, `fl_audit.py`, `presentation.py`), `run/*.sh`, `slurm/` |
+| `configs/` | base config + sweep files per setting; `study/analysis.yaml` (analysis settings); `presentation/` (splits, manifest) |
+| `tests/` | unit and end-to-end smoke tests (CPU) |
 
 | Doc | Contents |
 |---|---|
-| [STUDY](docs/STUDY.md) | the tabular study E1–E6: design, statistics, decisions, deviations, workload |
-| [AUDIT](docs/AUDIT.md) | repository audit and measurement confounds found before the study |
-| [RUNNING](docs/RUNNING.md) | run order, time estimates, checks per task |
-| [EXPERIMENTS](docs/EXPERIMENTS.md) | every experiment: question, config, expected result, bug signals |
-| [METRICS](docs/METRICS.md) | d, δ, d*, functional forms and fits → code |
-| [ARCHITECTURE](docs/ARCHITECTURE.md) | layout, frozen-model interface, adding envs and models |
-| [CONFIG_REFERENCE](docs/CONFIG_REFERENCE.md) | every config field |
-| [DECISIONS](docs/DECISIONS.md) | open decisions, implementation choices, VERIFY list |
-| [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) | common failures: OOM, cache locks, Minari ids, Qwen memory |
+| [METHODOLOGY](docs/METHODOLOGY.md) | research question, definitions, every experiment's hypothesis, controls, measurements, confounds |
+| [RESEARCH_DECISIONS](docs/RESEARCH_DECISIONS.md) | specified / provisional / to-confirm decisions |
+| [IMPLEMENTATION_STATUS](docs/IMPLEMENTATION_STATUS.md) | what is implemented against the master prompt, and what is not |
+| [METRICS](docs/METRICS.md) | metric definitions → code |
+| [STUDY](docs/STUDY.md), [DECISIONS](docs/DECISIONS.md), [AUDIT](docs/AUDIT.md) | the tabular study E1–E6, its decision log, the Experiment 0 audit |
+| [PRESENTATION_RUNBOOK](docs/PRESENTATION_RUNBOOK.md) | the Dec 10 presentation subset and schedule |
+| `AGENTS.md` | instructions for an automated agent reproducing the project |

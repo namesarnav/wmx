@@ -1,4 +1,4 @@
-# Research decisions registry (presentation suite + master prompt, updates/prompt.md §62)
+# Research decisions registry (master prompt §62)
 
 Categories: **specified** (given in updates/prompt.md or updates/followup.md), **provisional** (a default chosen for
 the build; needs your confirmation), **confirm** (a scientific choice you must make), **engineering** (no effect on
@@ -58,14 +58,49 @@ in docs/DECISIONS.md.
 | Evaluation | provisional | 256 fixed levels (eval_seed), stochastic policy, undiscounted return over T_eval; per-episode returns stored (bootstrap of ε*obs over levels) |
 | Pilot grid | specified (followup) | N {10k, 50k, 100k} × P {10k, 100k, 1M} × 3 seeds; exploratory only |
 
-## Pendulum (configs/pendulum/)
+## Tabular A2 estimator structure (configs/study/a2.yaml)
 | Decision | Status | Value / note |
 |---|---|---|
-| Behaviour | provisional | uniform random actions (fixed for every N); 200-step episodes |
-| Model | provisional | 5 Gaussian MLP members (3 hidden layers), predicting normalised Δs and r; P ≈ 100k per member |
-| Reward | provisional | `known`: Pendulum's reward r(s, a) on model states (shared; isolates dynamics); `learned` is an ablation |
-| SAC | provisional | automatic temperature (fixed α configurable), twin and target critics, synthetic replay only, H = 10, 400 rollouts and 200 updates per iteration, 200 iterations |
-| Reference return | specified | the reward upper bound 0 (not an achieved optimum) is used only for normalisation |
+| What A2 varies | specified | estimator structure, never called capacity scaling: Dirichlet prior strength a0 × prior mean |
+| Prior means | provisional | uniform over cells (the original model), local (cell + grid neighbours, from map geometry only), self (unseen pairs stay put) |
+| Grid | provisional | a0 {0.01, 0.1, 1, 10} × N {500, 2k, 10k} × two-route map + one 12×12 maze × 20 seeds |
+| A3 | specified | PG vs best-of-K on the same model and π₀: study `e6_opt` (optimizers at matched imagined return) |
+
+## Setting C: Pendulum, Hopper, HalfCheetah (configs/pendulum, hopper, halfcheetah)
+| Decision | Status | Value / note |
+|---|---|---|
+| Behaviour (Pendulum) | provisional | uniform random actions, 200-step episodes |
+| Behaviour (Hopper, HalfCheetah) | confirm | a true-simulator SAC actor (`scripts/run/continuous.sh sac`, seed 0) mixed with uniform actions w.p. 0.3 per step; identical for every N. Uniform-only data is the debug setting (Hopper episodes end within tens of steps). |
+| Nested data | specified | one stream of N_max = 1M per data seed; N-datasets are prefixes; validation is an independent stream |
+| Termination | specified | stored separately from truncation; Hopper: learned continuation head (`term_model: learned`); Pendulum / HalfCheetah: none |
+| Model | provisional | 5 Gaussian MLP members (Hopper 4 hidden layers, Pendulum 3) over normalised [Δs, r] + continuation logit; P per member, ensemble size fixed |
+| Sampling | provisional | TS1 (random member + Gaussian noise); deterministic ensemble mean is the ablation (`ensemble.yaml`) |
+| Training budget | provisional | fixed gradient steps for every N and P (Hopper 100k × 256, Pendulum 20k × 256); epochs logged |
+| Reward | provisional | Pendulum `known` (its reward function on model states); Hopper / HalfCheetah `learned` (their reward needs the unobserved x position) |
+| SAC | provisional | automatic temperature, twin + target critics, synthetic replay only, H = 5 (Hopper) / 10 (Pendulum), 1,000 iterations × 250 updates (Hopper) |
+| Reference return | specified | Pendulum: reward upper bound 0; Hopper / HalfCheetah: J_ref = final evaluation of the SAC runs, averaged over seeds (`scripts/scaling.py reference`), used only for normalisation |
+| Grids | specified (master prompt §16) | C1 N {5k, 10k, 30k, 100k, 300k, 1M}; C2 P {10k, 30k, 100k, 300k, 1M}; C4 H {1, 3, 5, 10, 20, 50, 100}; largest N and P held out |
+| Evaluation | provisional | 16 (Hopper) / 32 (Pendulum) fixed initial states (eval_seed), stochastic policy, ordinary return without entropy; model return weighted by predicted continuation |
+
+## Setting D: Crafter (configs/crafter)
+| Decision | Status | Value / note |
+|---|---|---|
+| Data | provisional | one online DreamerV3 run (1.1M steps) converted to offline data; episodes taken in a seed-fixed random order, so N-datasets are nested and every N sees the same episode mixture. The behaviour is a mixture over training time (record this; it is not a single fixed policy). |
+| Validation | provisional | 20k steps of other episodes (`val_N`) |
+| RSSM objective | specified | the implemented loss: L_obs + L_rew + L_cont + 0.5 max(1, KL[sg(q)‖p]) + 0.1 max(1, KL[q‖sg(p)]) (DreamerV3-style KL balancing with free nats; not a claim of version compatibility) |
+| Evaluation | provisional | 16 fixed Crafter worlds (eval_seed 777000+) for both the real and the imagined episodes, so returns are paired |
+| Return | specified | environment reward; achievements logged separately and never substituted |
+| Grids | specified (master prompt §17) | D1 N {50k, 100k, 300k, 1M}; D2 size {xs, s, m, l} (VERIFY ≈ 1M–20M parameters); D4 H {5, 10, 15, 30, 50}; joint grid kept |
+
+## Scaling analysis (scripts/scaling.py)
+| Decision | Status | Value / note |
+|---|---|---|
+| Form selection | provisional | leave-one-configuration-out CV error on training configurations only; held-out runs never enter fitting or selection |
+| Prediction intervals | provisional | 2.5–97.5% of refits on hierarchical bootstrap resamples (environment, then seed) of the training runs |
+| Out-of-sample R² | specified | against the training mean |
+| Decline threshold without a ceiling | provisional | decline_frac × observed range (max J_true − J_0), labelled `room_basis = observed range`; ε*obs_rel left NaN |
+| Exploitation onset | provisional | first checkpoint whose running drawdown ≥ the decline threshold; NaN = censored (counted, never dropped) |
+| Collapse | specified | predictive: N^α ΔG(d) with α from training runs only; peak-normalised curves are descriptive only |
 
 ## Primary metrics (all experiments)
 | Decision | Status | Value / note |

@@ -1,4 +1,4 @@
-"""Exact tabular pipeline on the maze family (docs/METRICS.md "Exact tabular", docs/RUNNING.md §9-10).
+"""Exact tabular pipeline on the maze family (docs/METRICS.md "Exact tabular", docs/STUDY.md).
 
   1 collect N real transitions with the data policy      4 pi0 = fixed reference policy (same for every N, p_B, seed)
   2 fit the world model from the data only                5 optimise in the frozen model (condition, optimizer)

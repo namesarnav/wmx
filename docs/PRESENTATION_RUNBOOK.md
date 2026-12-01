@@ -58,7 +58,7 @@ a file lock rather than training it twice.
 ```bash
 scripts/run/sokoban_cnn.sh tf_debug && scripts/run/sokoban_cnn.sh tf_screen   # measure: autoregressive decoding is slow
 scripts/run/sokoban_cnn.sh tf_pilot && scripts/run/sokoban_cnn.sh analyze
-scripts/run/pendulum.sh debug && scripts/run/pendulum.sh pilot && scripts/run/pendulum.sh analyze
+scripts/run/continuous.sh pendulum debug && scripts/run/continuous.sh pendulum pilot && scripts/run/continuous.sh pendulum analyze
 ```
 
 ## 5. Figures (Dec 8; re-run whenever something finishes)

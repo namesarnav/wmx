@@ -1,4 +1,4 @@
-"""Tabular maze family (docs/RUNNING.md §9-10).
+"""Tabular maze family (docs/STUDY.md).
 
 Text maps: '#' wall, '.' floor, 'S' start, 'G' goal, 'H' hazard, 'a' / 'b' floor cells labelled route A / route B
 (labels only, same dynamics as '.'). Off-grid moves act like walls. Actions 0 left, 1 down, 2 right, 3 up (FrozenLake

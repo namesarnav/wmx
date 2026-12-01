@@ -2,7 +2,7 @@
 
 All runs use `task: tabular` (`src/wmx/train/tabular.py`) through `scripts/sweep.py`. Configs are in `configs/study/`;
 analysis and figures come from `scripts/study.py`, with settings in `configs/study/analysis.yaml`. Commands are in
-docs/RUNNING.md §10. E7–E10 and the theory note (T1) are not built yet.
+README §3 (Setting A). E7–E10 of the earlier plan are superseded by Settings B–D of the master prompt (docs/METHODOLOGY.md).
 
 The exploratory study is kept as **exploratory-study-0**: `configs/exploratory-study-0/`,
 `results/runs/exploratory-study-0/`, `results/analysis/exploratory-study-0/`.
@@ -178,7 +178,7 @@ Final run counts:
 
 Each PG run is 3,000 exact steps on S ≈ 60–110 states, plus exact evaluation of about 300 checkpoints. That suggests
 seconds per run, and minutes to about an hour for everything on a 64-core CPU node. **This is a guess, not a
-measurement.** Measure it with the debug sweeps (timings are in each run's `run.json`; docs/RUNNING.md §10) before
+measurement.** Measure it with the debug sweeps (timings are in each run's `run.json`) before
 launching the finals. The E3 and E5 analyses refit forms with a bootstrap (`n_boot_fit`); lower it if the analysis is
 slow.
 

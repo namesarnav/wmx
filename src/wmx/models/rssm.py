@@ -4,7 +4,7 @@ RSSM: h_t = GRU(h_{t-1}, [z_{t-1}, a_{t-1}]); prior p(z_t | h_t); posterior q(z_
 z_t is `stoch` categoricals with `classes` classes each (straight-through sampling, unimix).
 Heads on feat_t = [h_t, z_t]: observation decoder (MSE on pixels or symlog(vector)), reward (two-hot over symlog bins),
 continue (Bernoulli). Images (64, 64, 3) use a CNN encoder/decoder, vectors an MLP.
-Frozen-model interface (docs/ARCHITECTURE.md): the state is feat = [h, z]. Deviations: docs/DECISIONS.md.
+Frozen-model interface (used by train/imagination.py): the state is feat = [h, z]. Deviations: docs/DECISIONS.md.
 """
 import torch
 import torch.nn as nn
@@ -215,7 +215,7 @@ class WorldModel(nn.Module):
         return total, {"wm_loss": total.item(), "obs": l_obs.mean().item(), "rew": l_rew.mean().item(),
                        "cont": l_cont.mean().item(), "kl": l_rep.mean().item()}
 
-    # --- frozen-model interface (docs/ARCHITECTURE.md); state s = feat = [h, z] ---
+    # --- frozen-model interface (train/imagination.py); state s = feat = [h, z] ---
     def init_state(self, B: int, device: torch.device) -> torch.Tensor:
         return torch.zeros(B, self.state_dim, device=device)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FrozenLake 8x8 (Task 1), CPU only. Usage: scripts/run/frozenlake.sh EXPERIMENT
+# FrozenLake 8x8 (Experiment 0, Setting A), CPU only. Usage: scripts/run/frozenlake.sh EXPERIMENT
 #   debug          2-run smoke test
 #   tune           one base run + plot (tune lr/steps in configs/frozenlake/base.yaml first)
 #   n_sweep        data budget N 500 -> 100K, 30 seeds (Q1, Q2)
@@ -15,7 +15,7 @@ source "$(dirname "$0")/_common.sh"
 case ${1:-} in
   debug|n_sweep|fill_ablation|safe_horizon|planning|n_heldout|oracle) sweep "configs/frozenlake/$1.yaml" cpu ;;
   tune) py scripts/run.py configs/frozenlake/base.yaml results/runs/frozenlake/tune
-        py scripts/plot_run.py results/runs/frozenlake/tune d_real ;;
+        py scripts/plot_run.py results/runs/frozenlake/tune true ;;
   audit|verify) py scripts/fl_audit.py "${1/audit/all}" ;;
   all) for e in n_sweep fill_ablation safe_horizon planning; do "$SELF" "$e"; done ;;
   *) usage ;;

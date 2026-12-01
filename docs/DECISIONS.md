@@ -31,7 +31,7 @@ Every one is a config field marked `# TODO(Arnav): decide`. The placeholders let
   `set` (overrides for every run) and zipped grid keys (`env_id,data_dir`). Results go to
   `results/runs/<config dir>/<sweep>/<run>`.
 - **Packaging:** Poetry, Python 3.11.
-- **One frozen-model interface** (docs/ARCHITECTURE.md) for RSSM, ensemble and TD-MPC2: the generic pipeline
+- **One frozen-model interface** (historical; now used by the RSSM only, train/imagination.py) for RSSM, ensemble and TD-MPC2: the generic pipeline
   (`train/imagination.py`), the actor-critic, CEM/MPPI and the metrics only call it. The tabular model and the Sokoban
   text model have their own exact interfaces (a matrix model and a string model), documented in their modules.
 - **d:** KL(π‖π₀) per state is `torch.distributions.kl_divergence`, which is exact for categorical and Gaussian

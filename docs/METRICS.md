@@ -23,13 +23,16 @@ or have std > 0 (smoothing `pi0_eps`), otherwise d is infinite. `kl_step_*` logs
 | Setting | δ | Code |
 |---|---|---|
 | FrozenLake | exact Σ_a π(a\|s) · ½‖P̂(·\|s,a) − P(·\|s,a)‖₁, weighted quantiles over π's imagined visits | `metrics.delta` |
-| Sokoban | exact 1 − p_WM(true outcome \| board, action) on π's imagined boards (deterministic truth) | `train/sokoban.delta_row` |
-| Crafter, RSSM | proxy: mean-over-latents TV(prior, posterior) on π's real states | `WorldModel.observe_step` |
-| Ensemble | proxy: RMS normalized error of the mean prediction on π's real states | `Ensemble.observe_step` |
-| TD-MPC2 | proxy: RMS latent consistency error ‖dyn(z,a) − enc(o′)‖ on π's real states | `TDMPC2.observe_step` |
+| Sokoban (CNN / Transformer) | exact per-board error and invalid-board rates on policy boards | `scripts/neural_report.py errors` |
+| Crafter, RSSM | proxy: mean-over-latents TV(prior, posterior) on π's real histories (`delta_q{q}`) | `WorldModel.observe_step` |
+| Ensemble (Setting C) | RMS normalised one-step error of the ensemble mean on π's true states (`onpolicy_rmse`) | `train/continuous_wm.evaluate` |
 
-Logged as `delta_q{q}` for each q in `delta_quantiles`. `reward_error` = mean |r̂ − r| on the same states.
-`holdout_error` (vector runs) is the one-step obs prediction error, mean of ((ô − o)/std)², on held-out episodes. It is comparable across architectures.
+Neural runs also log signed reward bias, continuation bias and validation losses on independent data (`val_*`).
+
+## Common neural checkpoint schema
+`update, grad_updates, synthetic_transitions, J_true(_se), J_model(_se), d_true, d_model` per checkpoint, then
+`wmx.exact.add_curve_metrics` adds `gap, gap_increase, improve_true, improve_model, eps_obs_running,
+running_max_true, drawdown`. Per-episode returns and KLs are in `evals.npz` (paired across checkpoints).
 
 ## Peak d* (CONTEXT.md §3.3)
 - **fit:** the argmax of the fitted form (closed form below).

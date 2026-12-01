@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time setup: Python 3.11 env, dependencies, tests.
-# Usage: scripts/run/setup.sh                 (needs python3.11 and poetry on PATH; see docs/RUNNING.md §1)
+# Usage: scripts/run/setup.sh                 (needs python3.11 and poetry on PATH; see README.md §1)
 #        SIF=$PWD/env/wmx.sif scripts/run/setup.sh
 #        Apptainer instead (no root, no Python on the host): pulls a Python 3.11 container and installs into env/venv.
 #        Export SIF for every later command.

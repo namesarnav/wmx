@@ -1,4 +1,4 @@
-# Study E1-E6 (exact tabular, CPU): shared fields. Sweep files e*.yaml set the grid; docs/RUNNING.md §10.
+# Study E1-E6 (exact tabular, CPU): shared fields. Sweep files e*.yaml set the grid; docs/STUDY.md.
 # Decisions taken (2026-11-29): reward known, termination learned; E4 uses the state-based reward (shared R);
 # Dirichlet prior uniform over cells with a0 in {0.1, 1} as E3 sensitivity; E6 = 20 training + 10 held-out mazes.
 task: tabular

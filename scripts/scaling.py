@@ -47,7 +47,8 @@ def pick(df: pd.DataFrame, *cols) -> pd.Series:
 
 
 def load(dirs: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Unified run table (one row per run, RESPONSES + KEYS) and checkpoint table (step, d_true, J_true, J_model,
+    """Unified run table (one row per run, RESPONSES + KEYS; env = "<analysis dir>/<environment>", so runs from
+    different analysis dirs are never pooled) and checkpoint table (step, d_true, J_true, J_model,
     improve_true, gap_increase + KEYS). Tabular runs: only the learned-model condition."""
     R, C = [], []
     for d in map(Path, dirs):
@@ -56,7 +57,7 @@ def load(dirs: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
             pd.read_csv(d / "checkpoints.csv")
         if "condition" in r:
             r = r[r.condition == "learned"]
-        u = pd.DataFrame(dict(run=r.run, source=d.name, env=r.env.astype(str),
+        u = pd.DataFrame(dict(run=r.run, source=d.name, env=d.name + "/" + r.env.astype(str), env_id=r.env.astype(str),
                               arch=r["arch"].astype(str) if "arch" in r else "tabular",
                               N=pick(r, "N"), P=pick(r, "P_exact"), seed=r.seed,
                               held_out=r.held_out.fillna(False).astype(bool) if "held_out" in r else False,
@@ -254,7 +255,7 @@ def reference(out: Path) -> None:
 
 def normalized(R: pd.DataFrame, out: Path) -> pd.DataFrame:
     ref = pd.read_csv(out / "reference.csv").set_index("env").J_ref if (out / "reference.csv").exists() else pd.Series()
-    J_ref = R.ceiling.where(R.ceiling.notna(), R.env.map(ref))
+    J_ref = R.ceiling.where(R.ceiling.notna(), R.env_id.map(ref))          # env = source/env_id: one group per source
     n = R[["run", "env", "arch", "N", "P", "H", "seed", "held_out"]].assign(J_ref=J_ref, J_ref_source=np.where(
         R.ceiling.notna(), "ceiling (optimum or reward bound)", np.where(J_ref.notna(), "SAC reference", "none")))
     for y in ("peak_improve", "eps_obs", "max_gap_increase", "drawdown"):

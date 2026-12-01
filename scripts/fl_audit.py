@@ -1,4 +1,4 @@
-"""FrozenLake audit (docs/RUNNING.md §11). Reads finished runs only; never writes into results/runs or the original
+"""FrozenLake Experiment 0 audit (README §3, Setting A). Reads finished runs only; never writes into results/runs or the original
 results/analysis/frozenlake. Settings: configs/frozenlake/audit.yaml. Output: results/analysis/frozenlake_audit/.
   python scripts/fl_audit.py export      raw checkpoints, resolved configs, manifest, metric source files
   python scripts/fl_audit.py reconcile   original tables recomputed from the raw runs, diffed against the committed CSVs
