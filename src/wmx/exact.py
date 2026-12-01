@@ -40,11 +40,14 @@ def model_of(m, T) -> Model:
     return Model(T, R, torch.as_tensor(m.term), torch.as_tensor(m.mu0, dtype=DT))
 
 
-def dirichlet_model(data: tuple[np.ndarray, ...], S: int, A: int, a0: float) -> np.ndarray:
-    """T_hat(s'|s, a) = (n(s, a, s') + a0/S) / (n(s, a) + a0) from transitions (s, a, s'). a0 > 0."""
+def dirichlet_model(data: tuple[np.ndarray, ...], S: int, A: int, a0: float, base: np.ndarray | None = None) -> np.ndarray:
+    """T_hat(s'|s, a) = (n(s, a, s') + a0 base(s'|s)) / (n(s, a) + a0) from transitions (s, a, s'); a0 > 0 is the prior
+    strength and base (S, S) a row-stochastic prior mean per source state (default uniform 1/S: the original model).
+    Unseen (s, a) get T_hat = base(.|s)."""
     n = np.zeros((S, A, S))
     np.add.at(n, data, 1.0)
-    return (n + a0 / S) / (n.sum(-1, keepdims=True) + a0)
+    prior = a0 / S if base is None else a0 * base[:, None, :]       # the first branch is bit-identical to before
+    return (n + prior) / (n.sum(-1, keepdims=True) + a0)
 
 
 def policy_mdp(pi: torch.Tensor, M: Model) -> tuple[torch.Tensor, torch.Tensor]:

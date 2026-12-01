@@ -1,9 +1,10 @@
-"""Study E1-E6 analysis and figures (docs/RUNNING.md §10). Reads finished runs only; never runs experiments.
+"""Tabular analysis and figures: study E1-E6, A2 estimator structure, presentation M1/M4. Finished runs only.
   python scripts/study.py analyze EXP SWEEP.yaml [SWEEP.yaml ...]   -> results/analysis/study/EXP/*.csv (+ .parquet, .npz)
   python scripts/study.py plot EXP                                  -> results/analysis/study/EXP/fig*.png (CSVs only)
   python scripts/study.py reeval SWEEP.yaml                         -> E4 Part A: saved policies at every gamma
-EXP in e1 e2 e3 e4 e5 e6. Sweeps per EXP (docs/RUNNING.md §10): e1: e1; e2: e2_coverage e2_inject; e3: e3;
-e4: e4; e5: e1 e3 e4 (no new runs); e6: e6 e6_opt. Settings: configs/study/analysis.yaml.
+EXP in e1 e2 e3 e4 e5 e6 a2 m1 m4. Sweeps per EXP: e1: e1; e2: e2_coverage e2_inject; e3: e3;
+e4: e4; e5: e1 e3 e4 (no new runs); e6: e6 e6_opt (A3: optimizers at matched budgets); a2: a2.
+Settings: configs/study/analysis.yaml.
 """
 import argparse
 import json
@@ -30,7 +31,7 @@ from wmx.train.tabular import make_env, seeds
 from wmx.utils import git_hash
 
 P = yaml.safe_load(Path("configs/study/analysis.yaml").read_text())
-KEYS = ["condition", "N", "seed", "a0", "gamma", "p_B", "inject_cells", "inject_mag", "inject_sign", "optimizer",
+KEYS = ["condition", "N", "seed", "a0", "prior", "gamma", "p_B", "inject_cells", "inject_mag", "inject_sign", "optimizer",
         "held_out", "env_seed", "map", "pert_delta", "pert_spread", "pert_region", "pert_sign", "pert_support"]
 CK = ["step", "J_true", "J_model", "d_true", "d_model", "improve_true", "improve_model", "gap", "abs_gap", "route",
       "mass_b", "tv_w_true", "tv_w_model", "bellman_abs", "gap_pos", "gap_neg", "unseen_true", "grad_evals",
@@ -845,6 +846,31 @@ def plot_m4():
         ax.set(xscale="log", xlabel="held-out N", title=m)
     axs[0, 0].legend(fontsize=5)
     save(fig, out, "fig2_heldout_N", "fit on N <= fit_max, form chosen at select N, scored at test N only")
+
+
+# ------------------------------------------------------------------ A2 estimator structure (not capacity scaling)
+A2_Y = [("eps_obs", "ε*obs"), ("peak_improve", "peak true improvement"), ("max_gap_increase", "max gap growth ΔG"),
+        ("tv_w_true_peak", "occupancy-weighted TV at the peak")]
+
+
+def analyze_a2(sweeps):
+    runs, cks = load(sweeps)
+    cells(runs, ["env", "prior", "a0", "N"], write_base("a2", runs, cks))
+
+
+def plot_a2():
+    out = outdir("a2")
+    c = pd.read_csv(out / "cells.csv")
+    for env, ce in c.groupby("env"):
+        Ns = sorted(ce.N.unique())
+        fig, axs = grid_axes(len(Ns), len(A2_Y), 3.4, 2.8)
+        for i, n in enumerate(Ns):
+            for j, (y, t) in enumerate(A2_Y):
+                for k, (pr, g) in enumerate(ce[ce.N == n].groupby("prior")):
+                    errbar(axs[i, j], g, "a0", y, label=pr, color=f"C{k}")
+                axs[i, j].set(xscale="log", xlabel="prior strength a0", title=f"N={n:,}: {t}")
+        axs[0, 0].legend(fontsize=6, title="prior mean")
+        save(fig, out, f"fig1_estimator_structure_{env}", "estimator structure, not capacity scaling")
 
 
 def main() -> None:

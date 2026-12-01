@@ -10,9 +10,9 @@ import yaml
 from wmx.analysis.study import cluster_ci, fit_N, summarize_run, validate_N
 from wmx.config import make_config
 from wmx.envs.maze import make_maze, random_maze, structure
-from wmx.exact import (DT, B_bound, Model, eps_obs, gap_contributions, kl_d, model_of, optimal_policy,
+from wmx.exact import (DT, B_bound, Model, dirichlet_model, eps_obs, gap_contributions, kl_d, model_of, optimal_policy,
                        pair_inversions, policy_gradient, policy_values, sample_policies, value, visits)
-from wmx.train.tabular import dataset, fit, inject, make_env, optimise, reference, run
+from wmx.train.tabular import dataset, fit, inject, make_env, optimise, prior_base, reference, run
 
 TWO = "configs/maps/two_route.txt"
 G = 0.9
@@ -172,3 +172,21 @@ def test_study_pipeline_conditions_and_local_arrays(tmp_path):
     assert z["contrib"].shape[1:] == z["n_sa"].shape and np.allclose(z["contrib"].sum((1, 2)),
                                                                      pd.read_csv(tmp_path / "condition_save_local" /
                                                                                  "metrics.csv").gap)
+
+
+def test_a2_prior_means_are_distributions_and_fill_unseen_pairs():
+    m = make_maze(["S.#", "..G"], 0.2, 0.0)
+    rng = np.random.default_rng(0)
+    data = (rng.integers(len(m.cells), size=10), rng.integers(4, size=10), rng.integers(len(m.cells), size=10))
+    S = len(m.cells)
+    for prior in ("uniform", "local", "self"):
+        base = prior_base(prior, m)
+        T = dirichlet_model(data, S, 4, 0.5, base)
+        np.testing.assert_allclose(T.sum(-1), 1.0)
+        if base is not None:
+            np.testing.assert_allclose(base.sum(1), 1.0)
+            assert (base[base > 0] > 0).all() and (base.diagonal() > 0).all()
+    unseen = np.ones((S, 4), bool)
+    unseen[data[0], data[1]] = False
+    s, a = np.argwhere(unseen)[0]
+    np.testing.assert_allclose(dirichlet_model(data, S, 4, 0.5, prior_base("self", m))[s, a], np.eye(S)[s])

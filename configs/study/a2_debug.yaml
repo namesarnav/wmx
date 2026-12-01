@@ -1,0 +1,8 @@
+base: configs/study/base.yaml
+results_dir: results/runs
+n_seeds: 2
+set: {steps: 300}
+grid:
+  prior: [uniform, local, self]
+  a0: [0.1, 10.0]
+  N: [500]

@@ -71,13 +71,26 @@ def dataset(cfg: TabularConfig, m: Maze, data_seed: int) -> tuple[np.ndarray, ..
     return collect(m, behavior(m, cfg), cfg.N, cfg.data_episode_len, np.random.default_rng(data_seed), alt, cfg.p_B)
 
 
+def prior_base(prior: str, m: Maze) -> np.ndarray | None:
+    """A2 estimator structure: the Dirichlet prior mean per source cell. uniform: every cell (None = the original
+    model); local: the cell and its grid neighbours (a locality assumption from map geometry, never from m.T);
+    self: the cell itself (unseen (s, a) stay put)."""
+    if prior == "uniform":
+        return None
+    if prior == "self":
+        return np.eye(len(m.cells))
+    c = np.array(m.cells)
+    adj = (np.abs(c[:, None] - c[None]).sum(-1) <= 1).astype(float)
+    return adj / adj.sum(1, keepdims=True)
+
+
 def fit(cfg: TabularConfig, data: tuple[np.ndarray, ...], m: Maze) -> Model:
     """World model from the data (s, a, r, s', done). From m it reads only S, A, mu0 and, when cfg says 'known', the
     reward functions (reward_model) and the terminal / absorbing cells with their self-loops (term_model); never the
     rest of m.T."""
     s, a, r, s2, done = data
     S, A = len(m.mu0), m.T.shape[1]
-    T = dirichlet_model((s, a, s2), S, A, cfg.a0)
+    T = dirichlet_model((s, a, s2), S, A, cfg.a0, prior_base(cfg.prior, m))
     if cfg.term_model == "known":
         T[m.absorbing] = m.T[m.absorbing]
         term = m.term.copy()

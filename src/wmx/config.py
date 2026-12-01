@@ -191,6 +191,8 @@ class TabularConfig:
     pert_frac: float = 0.05       # concentrated: share of X perturbed
     pert_support: str = "true"    # true (mass moved only within the true successor support) | any (impossible
                                   # transitions allowed: a separately labelled ablation)
+    prior: str = "uniform"        # A2 estimator structure, the prior mean of T_hat: uniform (every cell: the original
+                                  # model) | local (cell + grid neighbours) | self (unseen (s, a) stay put)
 
     def __post_init__(self) -> None:
         _check({
@@ -211,6 +213,7 @@ class TabularConfig:
             "injected needs inject_cells": self.condition != "injected" or self.inject_cells is not None,
             "map 'random' needs maze_gen": self.map != "random" or self.maze_gen is not None,
             "0 <= slip <= 1, a0 > 0, kl_coef >= 0": 0 <= self.slip <= 1 and self.a0 > 0 and self.kl_coef >= 0,
+            "prior in uniform/local/self": self.prior in ("uniform", "local", "self"),
             "0 < kl_gamma <= 1; kl_gamma = 1 needs kl_H": 0 < self.kl_gamma <= 1
             and (self.kl_gamma < 1 or self.kl_H is not None),
             "N, data_episode_len, lr, steps, every, K_log2_max > 0 (kl_H > 0 if set)": min(
