@@ -12,6 +12,7 @@
 # D3 (optimisation scaling) is the checkpoint sequence inside every run; D5 diagnostics are logged per checkpoint.
 source "$(dirname "$0")/_common.sh"
 C=configs/crafter
+need_data() { [[ -f data/crafter/obs.npy ]] || { echo "data/crafter/obs.npy missing: run scripts/run/crafter.sh dreamer first" >&2; exit 1; }; }
 case ${1:-} in
   dreamer)
     [[ -d data/dreamerv3 ]] || git clone --depth 1 https://github.com/danijar/dreamerv3 data/dreamerv3
@@ -20,9 +21,9 @@ case ${1:-} in
       python dreamerv3/main.py --logdir ../dreamer_logdir --configs crafter --run.steps 1.1e6'  # VERIFY: flags
     if [[ -n ${SIF:-} ]]; then ctr bash -c "$run"; else bash -c "$run"; fi
     py scripts/convert_dreamer_replay.py data/dreamer_logdir/replay data/crafter ;;
-  debug|pilot|data|capacity) sweep "$C/$1.yaml" gpu ;;
-  horizon) sweep $C/horizon.yaml gpu --group 5 ;;
-  grid)    sweep $C/grid.yaml gpu --group 3 ;;
+  debug|pilot|data|capacity) need_data; sweep "$C/$1.yaml" gpu ;;
+  horizon) need_data; sweep $C/horizon.yaml gpu --group 5 ;;
+  grid)    need_data; sweep $C/grid.yaml gpu --group 3 ;;
   gate)    py scripts/pilot_gate.py results/runs/crafter/pilot ;;
   analyze) py scripts/neural_report.py analyze $(for s in pilot data capacity horizon grid; do
              [[ -d results/runs/crafter/$s ]] && echo $C/$s.yaml; done) --out results/analysis/crafter
