@@ -57,3 +57,25 @@ def test_collapse_score_is_zero_for_identical_curves():
     g = np.repeat([1, 2, 3], 20)
     assert collapse_score(d, d**2, g) == pytest.approx(0.0, abs=1e-12)
     assert collapse_score(d, d**2 * g, g) > 0
+
+
+def test_run_states_and_duplicate_detection(tmp_path):
+    import sys
+    from pathlib import Path
+    from dataclasses import replace
+    from wmx.config import load_config
+    from wmx.utils import start_run
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
+    from sweep import state
+    cfg = load_config("configs/study/base.yaml")
+    d = tmp_path / "run"
+    assert state(d) == "todo"
+    start_run(cfg, d)
+    assert state(d) == "started" and (d / "run_id").exists() and (d / "env.json").exists()
+    start_run(replace(cfg, device="cpu") if hasattr(cfg, "device") else cfg, d)   # same config: resumable
+    with pytest.raises(RuntimeError, match="different config"):
+        start_run(replace(cfg, N=cfg.N + 1), d)
+    (d / "failed").write_text("trace")
+    assert state(d) == "failed"
+    (d / "done").touch()
+    assert state(d) == "done"

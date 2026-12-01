@@ -53,18 +53,34 @@ def git_hash() -> str:
 
 
 def start_run(cfg, run_dir) -> None:
-    """Create run_dir with config.yaml and git.txt, then seed everything from cfg.seed (CONTEXT.md §6)."""
+    """Create run_dir with config.yaml (stable serialisation), run_id (hash of the config without the device),
+    git.txt and env.json (software and hardware), then seed everything from cfg.seed. A run dir that already holds a
+    DIFFERENT config (fields present in both) is a duplicate-name collision and raises."""
+    import hashlib, json, os, platform, sys
     from dataclasses import asdict
     import yaml
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "config.yaml").write_text(yaml.safe_dump(asdict(cfg)))
+    new, old_f = asdict(cfg), run_dir / "config.yaml"
+    if old_f.exists():
+        old = yaml.safe_load(old_f.read_text())
+        diff = sorted(k for k in old.keys() & new.keys() if k != "device" and old[k] != new[k])
+        if diff:
+            raise RuntimeError(f"{run_dir} already holds a run with a different config: {diff}")
+    text = yaml.safe_dump(new, sort_keys=True)
+    old_f.write_text(text)
+    (run_dir / "run_id").write_text(hashlib.sha256(yaml.safe_dump({k: v for k, v in new.items() if k != "device"},
+                                                                  sort_keys=True).encode()).hexdigest()[:16] + "\n")
     (run_dir / "git.txt").write_text(git_hash() + "\n")
+    cuda = torch.cuda.is_available()
+    (run_dir / "env.json").write_text(json.dumps(dict(
+        python=sys.version.split()[0], torch=torch.__version__, platform=platform.platform(), cpus=os.cpu_count(),
+        cuda=torch.version.cuda if cuda else None, gpu=torch.cuda.get_device_name(0) if cuda else None), indent=1))
     seed_everything(cfg.seed)
 
 
 def n_params(model: torch.nn.Module) -> int:
-    """Logged model size M: parameters excluding measurement-only parts (TD-MPC2 Q-target copy and obs probe)."""
-    return sum(p.numel() for n, p in model.named_parameters() if not n.startswith(("q_targ.", "probe.")))
+    """Trainable parameter count of a model (logged as P / M)."""
+    return sum(p.numel() for p in model.parameters())
 
 
 @contextmanager

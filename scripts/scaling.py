@@ -4,7 +4,7 @@
   python scripts/scaling.py plot [--out OUT]               paper figures 1-5, 7-9 (figure 6: study e2 / m1 / m2)
   python scripts/scaling.py tables [--out OUT]             LaTeX tables (fits, prediction, normalised, compute, status)
   python scripts/scaling.py compute [--out OUT]            runtime / compute report from every run.json and train.json
-  python scripts/scaling.py status [--out OUT]             completion status of every sweep (done/failed/interrupted/todo)
+  python scripts/scaling.py status [--out OUT]             completion status of every sweep (done/failed/started/todo)
 DIR holds runs.csv + checkpoints.(csv|parquet) from scripts/study.py (tabular) or scripts/neural_report.py (neural),
 e.g. results/analysis/study/e3 results/analysis/continuous/hopper results/analysis/crafter.
 Held-out runs (config field held_out, fixed in the sweep files before any result) never enter fitting, form selection
@@ -26,7 +26,7 @@ import yaml
 from scipy.optimize import curve_fit
 
 sys.path.insert(0, str(Path(__file__).parent))
-from sweep import expand  # noqa: E402
+from sweep import expand, state  # noqa: E402
 from wmx.analysis.scaling import (D_GROWTH_FORMS, DECOMP_FORMS, H_FORMS, JOINT, RESPONSES, X0, collapse_score,  # noqa: E402
                                   fit_1d, fit_joint, hier_resample, normalize, predictive)
 from wmx.analysis.study import N_FORMS, extrapolate_run  # noqa: E402
@@ -468,11 +468,10 @@ def status(out: Path) -> None:
     for f in sorted(Path("configs").glob("*/*.yaml")):
         try:
             runs = expand(f)
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, OSError, AttributeError):
             continue                                            # base configs and non-sweep files
-        st = [("done" if (d / "done").exists() else "failed" if (d / "failed").exists() else
-               "interrupted" if (d / "config.yaml").exists() else "todo") for d, _ in runs]
-        rows.append(dict(sweep=str(f), runs=len(st), **{k: st.count(k) for k in ("done", "failed", "interrupted", "todo")}))
+        st = [state(d) for d, _ in runs]
+        rows.append(dict(sweep=str(f), runs=len(st), **{k: st.count(k) for k in ("done", "failed", "started", "todo")}))
     pd.DataFrame(rows).to_csv(out / "status.csv", index=False)
     print(pd.DataFrame(rows).to_string(index=False))
 

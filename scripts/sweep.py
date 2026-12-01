@@ -1,7 +1,9 @@
 """Resumable grid sweep.  Usage:
   python scripts/sweep.py SWEEP.yaml            # run all incomplete runs locally, in order
-  python scripts/sweep.py SWEEP.yaml --list     # print run index, dir, status
-  python scripts/sweep.py SWEEP.yaml --slurm    # submit a SLURM array, one task per run
+  python scripts/sweep.py SWEEP.yaml --list     # dry plan: index, group, run dir, state (done|failed|started|todo)
+  python scripts/sweep.py SWEEP.yaml --manifest M.tsv   # the same plan written as a job-array manifest
+  python scripts/sweep.py SWEEP.yaml --slurm [--after JOBID]   # submit a SLURM array (prints the job id); --after
+                                                              # makes it wait for JOBID to succeed
   python scripts/sweep.py SWEEP.yaml --index I  # run only group I (used by the SLURM array)
 Parallelism:
   --workers K         run K groups at once locally (separate processes; GPUs assigned round-robin, CPU threads split)
@@ -68,13 +70,24 @@ def init_worker(gpus: "mp.Queue", threads: int) -> None:
     torch.set_num_threads(threads)
 
 
+def state(d: Path) -> str:
+    """done | failed (traceback in d/failed) | started (running now, or interrupted) | todo."""
+    return next((s for s in ("done", "failed") if (d / s).exists()), "started" if (d / "config.yaml").exists() else "todo")
+
+
 def run_group(group: list[tuple[Path, dict]]) -> None:
     for d, cfg in group:
         if (d / "done").exists():
             print("skip", d, flush=True)
             continue
         print("run ", d, flush=True)
-        RUNNERS[cfg["task"]](make_config(cfg), d)
+        (d / "failed").unlink(missing_ok=True)
+        try:
+            RUNNERS[cfg["task"]](make_config(cfg), d)
+        except BaseException:
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "failed").write_text(traceback.format_exc())       # an integrity error is a result: kept, reported
+            raise
 
 
 def main() -> None:
@@ -87,18 +100,26 @@ def main() -> None:
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--group", type=int, default=1)
     p.add_argument("--max-concurrent", type=int)
+    p.add_argument("--after", help="SLURM: start only after this job id succeeded (dependency-aware chains)")
+    p.add_argument("--manifest", type=Path, help="write the job-array manifest (index, group, run dir, state) as TSV")
     args = p.parse_args()
     runs = expand(args.sweep)
     groups = [runs[i:i + args.group] for i in range(0, len(runs), args.group)]
 
-    if args.list:
-        for i, (d, _) in enumerate(runs):
-            print(i // args.group, d, "done" if (d / "done").exists() else "todo")
+    if args.list or args.manifest:                       # dry plan: nothing is run
+        lines = [f"{i}\t{i // args.group}\t{d}\t{state(d)}" for i, (d, _) in enumerate(runs)]
+        if args.manifest:
+            args.manifest.parent.mkdir(parents=True, exist_ok=True)
+            args.manifest.write_text("index\tgroup\trun_dir\tstate\n" + "\n".join(lines) + "\n")
+        print("\n".join(lines) if args.list else args.manifest)
     elif args.slurm:
         Path("results/slurm").mkdir(parents=True, exist_ok=True)
         array = f"0-{len(groups) - 1}" + (f"%{args.max_concurrent}" if args.max_concurrent else "")
         extra = [] if args.group == 1 else ["--group", str(args.group)]
-        subprocess.run(["sbatch", f"--array={array}", args.sbatch, str(args.sweep), *extra], check=True)
+        dep = [f"--dependency=afterok:{args.after}"] if args.after else []
+        job = subprocess.run(["sbatch", "--parsable", f"--array={array}", *dep, args.sbatch, str(args.sweep), *extra],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        print(job)                                     # job id, for --after of the next sweep in a chain
     elif args.index is not None:
         run_group(groups[args.index])
     elif args.workers == 1:
