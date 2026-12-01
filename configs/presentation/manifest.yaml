@@ -171,14 +171,14 @@ experiments:
     resources: gpu
     depends: []
     sweeps: [configs/pendulum/debug.yaml]
-    commands: [scripts/run/pendulum.sh debug]
+    commands: [scripts/run/continuous.sh pendulum debug]
     outputs: [results/runs/pendulum/debug]
   pendulum:
     priority: 8
     resources: gpu
     depends: [pendulum_debug]
     sweeps: [configs/pendulum/pilot.yaml]
-    commands: [scripts/run/pendulum.sh pilot, scripts/run/pendulum.sh analyze]
+    commands: [scripts/run/continuous.sh pendulum pilot, scripts/run/continuous.sh pendulum analyze]
     outputs: [results/runs/pendulum/pilot]
 
   # ---------------------------------------------------------------- Phase 6-7: statistics and figures

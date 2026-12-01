@@ -1,0 +1,7 @@
+# C1 data scaling (held-out level 1: the largest N is never used for fitting).
+base: configs/hopper/base.yaml
+results_dir: results/runs
+n_seeds: 3
+grid:
+  N: [5000, 10000, 30000, 100000, 300000, 1000000]
+held_out: {N: [1000000]}

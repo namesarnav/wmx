@@ -16,7 +16,7 @@ done_sweeps() { for s in screen pilot horizon heldout tf_screen tf_pilot; do
   [[ -d results/runs/sokoban_wm/$s ]] && echo $C/$s.yaml; done; }
 case ${1:-} in
   debug|screen|pilot|horizon|heldout|tf_debug|tf_screen|tf_pilot) sweep "$C/$1.yaml" gpu ;;
-  analyze) py scripts/sokoban_wm_report.py analyze $(done_sweeps); py scripts/sokoban_wm_report.py plot ;;
-  errors)  py scripts/sokoban_wm_report.py errors $C/pilot.yaml ;;
+  analyze) py scripts/neural_report.py analyze $(done_sweeps); py scripts/neural_report.py plot ;;
+  errors)  py scripts/neural_report.py errors $C/pilot.yaml ;;
   *) usage ;;
 esac

@@ -1,0 +1,7 @@
+# C2 per-member capacity scaling at fixed ensemble size (held-out level 2: the largest P).
+base: configs/hopper/base.yaml
+results_dir: results/runs
+n_seeds: 3
+grid:
+  P: [10000, 30000, 100000, 300000, 1000000]
+held_out: {P: [1000000]}

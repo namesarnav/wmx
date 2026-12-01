@@ -1,10 +1,12 @@
-"""Sokoban world-model analysis (presentation CNN3, CNN5, Transformer comparison). Reads finished runs only.
-  python scripts/sokoban_wm_report.py analyze SWEEP.yaml [...]  per-run observed metrics, cells with seed CIs, joint
-                                                                N x P trends (small-grid fits flagged), held-out N
-  python scripts/sokoban_wm_report.py errors SWEEP.yaml [...]   CNN5: error structure of each run's frozen model on its
-                                                                policies' imagined and true boards (reuses checkpoints)
-  python scripts/sokoban_wm_report.py plot                      figures from the CSVs
-Output: results/analysis/presentation/sokoban/ (or --out). Nothing is trained; `errors` only evaluates saved models.
+"""Per-run and per-cell summaries for every neural setting (B Sokoban, C continuous control, D Crafter), from the
+common checkpoint schema (metrics.csv: J_true, J_model, d_true, d_model, gap, gap_increase, ...; evals.npz raw
+per-episode returns). Reads finished runs only; nothing is trained.
+  python scripts/neural_report.py analyze SWEEP.yaml [...] --out DIR   runs.csv, checkpoints.csv, cells.csv (seed CIs),
+                                                                     np_fits.csv (exploratory N x P), heldout.csv
+  python scripts/neural_report.py errors SWEEP.yaml [...] --out DIR    Sokoban only: error structure of each frozen
+                                                                     model on its policies' imagined and true boards
+  python scripts/neural_report.py plot --out DIR                       figures from the CSVs
+Scaling-law fits, held-out evaluation and cross-architecture comparison: scripts/scaling.py.
 """
 import argparse
 import json
@@ -27,7 +29,9 @@ from wmx.exact import eps_obs, pair_inversions  # noqa: E402
 
 P_STUDY = yaml.safe_load(Path("configs/study/analysis.yaml").read_text())   # same thresholds as the tabular study
 OUT = Path("results/analysis/presentation/sokoban")
-KEYS = ["arch", "N", "P", "H", "held_out"]
+KEYS = ["env", "arch", "N", "P", "H", "ensemble_size", "sample", "held_out"]       # "-" where a setting has no such key
+DIAG = ["onpolicy_rmse", "reward_bias", "reward_overestimate_frac", "cont_bias", "onpolicy_disagreement",
+        "onpolicy_aleatoric", "ood_distance", "disagreement", "recon_mse", "reward_error", "rate_invalid"]
 
 
 def runs_of(sweeps: list[str]):
@@ -38,11 +42,15 @@ def runs_of(sweeps: list[str]):
 
 
 def observed(m: pd.DataFrame, raw: np.ndarray, rng: np.random.Generator, n_boot: int) -> dict:
-    """Observed quantities only. eps_obs uncertainty: paired bootstrap over evaluation levels (the same levels at
-    every checkpoint), giving a conservative (5th percentile) inversion estimate."""
+    """Observed quantities only. eps_obs uncertainty: paired bootstrap over evaluation episodes (the same initial
+    states at every checkpoint), giving a conservative (5th percentile) inversion estimate.
+    room = ceiling - J_0 when a ceiling (true optimum or reward bound) is logged; otherwise the decline threshold uses
+    the observed range max J_true - J_0 (room_basis 'observed range', not an optimum) and eps_obs_rel is NaN."""
     jt, jm, d = m.J_true.to_numpy(), m.J_model.to_numpy(), m.d_true.to_numpy()
-    ceil, room = float(m.ceiling.iloc[0]), float(m.ceiling.iloc[0] - jt[0])
-    thr = max(P_STUDY["decline_frac"] * room, 1e-12)
+    ceil = float(m.ceiling.iloc[0]) if "ceiling" in m else np.nan
+    room = ceil - jt[0] if np.isfinite(ceil) else np.nan
+    basis = room if np.isfinite(room) else jt.max() - jt[0]
+    thr = max(P_STUDY["decline_frac"] * basis, 1e-12)
     k = int(np.argmax(jt))
     post = jt[k] - jt[k:].min()
     status = "censored" if k == len(jt) - 1 else "identified" if post >= thr else "unidentified"
@@ -55,12 +63,13 @@ def observed(m: pd.DataFrame, raw: np.ndarray, rng: np.random.Generator, n_boot:
     return dict(J0_true=jt[0], J_peak=jt[k], peak_improve=jt[k] - jt[0], d_at_max=d[k], update_at_max=m.update.iloc[k],
                 peak_status=status, identified=float(status == "identified"), censored=float(status == "censored"),
                 drawdown_post=post, eps_obs=e, eps_obs_lo=float(np.percentile(boots, 5)),
-                eps_obs_rel=e / room if room > 0 else np.nan, meaningful=float(e > 0 and e >= P_STUDY["inversion_frac"]
-                                                                               * room),
+                eps_obs_rel=e / room if room > 0 else np.nan,
+                meaningful=float(e > 0 and e >= P_STUDY["inversion_frac"] * basis),
+                room_basis="ceiling" if np.isfinite(room) else "observed range",
                 pair_inv=pair_inversions(jt, jm), gap0=m.gap.iloc[0], max_gap_increase=m.gap_increase.max(),
-                gap_final=m.gap.iloc[-1], d_final=d[-1], d_model_final=m.d_model.iloc[-1],
-                invalid_rate_final=m["rate_invalid"].iloc[-1] if "rate_invalid" in m else np.nan,
-                invalid_rate_max=m["rate_invalid"].max() if "rate_invalid" in m else np.nan, ceiling=ceil)
+                gap_final=m.gap.iloc[-1], d_final=d[-1], d_model_final=m.d_model.iloc[-1], ceiling=ceil,
+                **{f"{c}_first": m[c].iloc[0] for c in DIAG if c in m},
+                **{f"{c}_final": m[c].iloc[-1] for c in DIAG if c in m})
 
 
 def analyze(sweeps: list[str]):
@@ -69,30 +78,32 @@ def analyze(sweeps: list[str]):
     for d, cfg, sw in runs_of(sweeps):
         m = pd.read_csv(d / "metrics.csv")
         raw = np.load(d / "evals.npz")["raw"]                         # (checkpoints, 4, n_eval)
-        const = {c: m[c].iloc[0] for c in m.columns if c.startswith("val_")} | dict(
-            P_exact=m.P_exact.iloc[0], wm_train_s=m.wm_train_s.iloc[0], wm_epochs=m.wm_epochs.iloc[0])
-        rows.append(dict(run=str(d), sweep=sw, seed=cfg["seed"], **{k: cfg[k] for k in KEYS}, **const,
+        const = {c: m[c].iloc[0] for c in m.columns if c.startswith("val_") or c in ("P_exact", "P_total", "wm_train_s",
+                                                                                      "wm_epochs")}
+        keys = {k: m[k].iloc[0] if k in m else cfg.get(k, "-") for k in KEYS}
+        rows.append(dict(run=str(d), sweep=sw, seed=cfg["seed"], **keys, **const,
                          **observed(m, raw, rng, P_STUDY["n_boot"] // 5)))
         cks.append(m.assign(run=str(d), sweep=sw))
     if not rows:
         raise SystemExit(f"no finished runs in {sweeps}")
     r, ck = pd.DataFrame(rows), pd.concat(cks, ignore_index=True)
+    r[KEYS] = r[KEYS].fillna("-")
     r.to_csv(OUT / "runs.csv", index=False)
     ck.to_csv(OUT / "checkpoints.csv", index=False)
     num = ["J_peak", "peak_improve", "d_at_max", "identified", "censored", "drawdown_post", "eps_obs", "eps_obs_lo",
-           "eps_obs_rel", "meaningful", "pair_inv", "max_gap_increase", "gap_final", "invalid_rate_final",
-           "val_cell_ce", "val_board_acc", "val_invalid", "val_nll", "val_rmse_obs", "P_exact", "wm_train_s"]
+           "eps_obs_rel", "meaningful", "pair_inv", "max_gap_increase", "gap_final", "val_cell_ce", "val_board_acc",
+           "val_invalid", "val_nll", "val_rmse_obs", "P_exact", "wm_train_s"] + [f"{c}_final" for c in DIAG]
     cluster_ci(r, KEYS, [c for c in num if c in r], "seed", rng, P_STUDY["n_boot"]).to_csv(OUT / "cells.csv", index=False)
-    # joint N x P (CNN pilot): exploratory trends; the additive / interaction forms are flagged as under-identified
+    # joint N x P: exploratory in-sample trends (pilot grids); the full analysis is scripts/scaling.py
     fits = []
-    for arch, g in r[~r.held_out.astype(bool)].groupby("arch"):
+    for (env, arch), g in r[~r.held_out.astype(bool)].groupby(["env", "arch"]):
         if g.N.nunique() < 2 or g.P.nunique() < 2:
             continue
-        for y in ("eps_obs", "peak_improve", "max_gap_increase", "val_cell_ce"):
+        for y in [c for c in ("eps_obs", "peak_improve", "max_gap_increase", "val_cell_ce", "val_nll") if c in g]:
             for form in NP_FORMS:
                 p = fit_NP(form, g.N.to_numpy(float), g.P_exact.to_numpy(float), g[y].to_numpy(float))
                 pred = NP_FORMS[form][0](np.vstack([g.N, g.P_exact]).astype(float), *p) if p is not None else None
-                fits.append(dict(arch=arch, response=y, form=form, ok=p is not None, n_points=int(g[y].notna().sum()),
+                fits.append(dict(env=env, arch=arch, response=y, form=form, ok=p is not None, n_points=int(g[y].notna().sum()),
                                  n_params=NP_FORMS[form][1], params=None if p is None else p.tolist(),
                                  rmse_in_sample=float(np.sqrt(np.nanmean((pred - g[y]) ** 2))) if p is not None else np.nan,
                                  status="exploratory (3x3 pilot; in-sample only)" if NP_FORMS[form][1] < 5 else
@@ -101,18 +112,18 @@ def analyze(sweeps: list[str]):
     # held-out N (optional): predicted from the pilot's P column by log-linear interpolation / extrapolation in N
     ho, tr = r[r.held_out.astype(bool)], r[~r.held_out.astype(bool)]
     hrows = []
-    for (arch, Pv), h in ho.groupby(["arch", "P"]):
-        t = tr[(tr.arch == arch) & (tr.P == Pv)]
+    for (env, arch, Pv), h in ho.groupby(["env", "arch", "P"]):
+        t = tr[(tr.env == env) & (tr.arch == arch) & (tr.P == Pv)]
         for y in ("eps_obs", "peak_improve", "max_gap_increase"):
             if t.N.nunique() < 2:
                 continue
             b, a = np.polyfit(np.log(t.N), t[y], 1)
             for n, g in h.groupby("N"):
-                hrows.append(dict(arch=arch, P=Pv, N=n, response=y, pred=a + b * np.log(n), obs=g[y].mean(),
+                hrows.append(dict(env=env, arch=arch, P=Pv, N=n, response=y, pred=a + b * np.log(n), obs=g[y].mean(),
                                   abs_err=abs(a + b * np.log(n) - g[y].mean()), baseline_mean=t[y].mean(),
                                   baseline_abs_err=abs(t[y].mean() - g[y].mean()), status="untouched"))
     pd.DataFrame(hrows).to_csv(OUT / "heldout.csv", index=False)
-    print(r.groupby(["arch", "N", "P", "H"])[["eps_obs", "peak_improve", "val_board_acc"]].mean().round(3).to_string())
+    print(r.groupby(["env", "arch", "N", "P", "H"])[["eps_obs", "peak_improve", "max_gap_increase"]].mean().round(3).to_string())
 
 
 # ------------------------------------------------------------------ CNN5: error structure (no training)
@@ -210,11 +221,11 @@ def plot():
             for s, h in g[(g.N == n) & (g.P == p) & (g.H == g.H.mode()[0])].groupby("run"):
                 ax.plot(h.update, h.J_true, c="tab:blue", lw=0.8)
                 ax.plot(h.update, h.J_model, c="tab:orange", lw=0.8, ls="--")
-            ax.set(title=f"{arch} N={n:,} P≈{p:,}", xlabel="PPO iteration")
+            ax.set(title=f"{arch} N={n:,} P≈{p:,}", xlabel="policy update (checkpoint)")
         axs[0, 0].set_ylabel("return (solid true, dashed imagined)")
         _save(fig, f"fig1_curves_{arch}")
     for y in ("eps_obs", "peak_improve", "max_gap_increase"):
-        for arch, g in r[~r.held_out.astype(bool)].groupby("arch"):
+        for (env, arch), g in r[~r.held_out.astype(bool)].groupby(["env", "arch"]):
             t = g.groupby(["N", "P"])[y].mean().unstack()
             if t.shape[0] < 2 or t.shape[1] < 2:
                 continue

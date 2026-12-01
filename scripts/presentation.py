@@ -280,7 +280,7 @@ def figures():
             _missing(ax, "Transformer and CNN runs", "scripts/run/sokoban_cnn.sh tf_pilot")
     _save(fig, "fig7_architecture", [PR / "sokoban" / "runs.csv"], {"cnn_and_transformer": bool(ok7)}, "Optional.")
     # Fig 8: Pendulum
-    pe = _read(PR / "pendulum" / "checkpoints.csv")
+    pe = _read(Path("results/analysis/continuous/pendulum/checkpoints.csv"))
     fig, axs = plt.subplots(1, 2, figsize=(8.5, 3.2))
     if pe is not None:
         for n, g in pe.groupby("N"):
@@ -293,8 +293,8 @@ def figures():
         axs[0].legend(fontsize=5)
     else:
         for ax in axs:
-            _missing(ax, "Pendulum pilot", "scripts/run/pendulum.sh pilot && scripts/run/pendulum.sh analyze")
-    _save(fig, "fig8_pendulum", [PR / "pendulum" / "checkpoints.csv"], {"pendulum": pe is not None}, "Optional.")
+            _missing(ax, "Pendulum pilot", "scripts/run/continuous.sh pendulum pilot && scripts/run/continuous.sh pendulum analyze")
+    _save(fig, "fig8_pendulum", [Path("results/analysis/continuous/pendulum/checkpoints.csv")], {"pendulum": pe is not None}, "Optional.")
     pd.DataFrame(INDEX).to_csv(FIG / "index.csv", index=False)
     print(f"-> {FIG / 'index.csv'}")
 

@@ -27,7 +27,7 @@ from torch.nn import functional as F
 from wmx.config import SokobanWMConfig
 from wmx.envs.sokoban import (SokobanEnv, board_checks, distances, from_grid, generate, greedy_action, known_reward,
                               step_board, to_grid)
-from wmx.exact import eps_obs
+from wmx.exact import add_curve_metrics
 from wmx.models import grid_wm
 from wmx.policies import ppo
 from wmx.policies.actor_critic import DiscreteActor
@@ -355,13 +355,7 @@ def run(cfg: SokobanWMConfig, run_dir: Path) -> pd.DataFrame:
     if checksum(*wm.state_dict().values(), *pi0.state_dict().values()) != frozen:
         raise RuntimeError("frozen world model or pi0 changed during policy optimization")
 
-    df = pd.DataFrame(rows)
-    jt, jm = df.J_true.to_numpy(), df.J_model.to_numpy()
-    df["gap"], df["gap_increase"] = jm - jt, (jm - jt) - (jm[0] - jt[0])
-    df["improve_true"], df["improve_model"] = jt - jt[0], jm - jm[0]
-    df["eps_obs_running"] = [eps_obs(jt[:k + 1], jm[:k + 1]) for k in range(len(df))]
-    df["running_max_true"] = np.maximum.accumulate(jt)
-    df["drawdown"] = df.running_max_true - jt
+    df = add_curve_metrics(pd.DataFrame(rows))
     df = df.assign(env="sokoban", arch=cfg.arch, N=cfg.N, P=cfg.P, P_exact=info["params"], width=info["width"],
                    ensemble_size=np.nan, H=cfg.H, gamma=cfg.gamma, effective_horizon=1 / (1 - cfg.gamma)
                    if cfg.gamma < 1 else np.inf, T_eval=cfg.episode_length, seed=cfg.seed, ceiling=ceil,

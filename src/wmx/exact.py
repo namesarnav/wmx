@@ -231,3 +231,16 @@ def binned(curves: list[tuple[np.ndarray, np.ndarray]], edges: np.ndarray, rng: 
         boots = np.nanmean(M[rng.integers(len(M), size=(n_boot, len(M)))], 1)
         lo, hi = np.nanpercentile(boots, [2.5, 97.5], 0)
     return (edges[:-1] + edges[1:]) / 2, mean, lo, hi
+
+
+def add_curve_metrics(df):
+    """Common checkpoint schema for neural runs (one row per policy checkpoint, columns J_true, J_model): signed gap
+    G = J_model - J_true, gap growth ΔG = G - G_0, true / imagined improvement over the reference policy, running
+    chronological inversion severity, running true-return maximum and drawdown from it."""
+    jt, jm = df.J_true.to_numpy(float), df.J_model.to_numpy(float)
+    df["gap"], df["gap_increase"] = jm - jt, (jm - jt) - (jm[0] - jt[0])
+    df["improve_true"], df["improve_model"] = jt - jt[0], jm - jm[0]
+    df["eps_obs_running"] = [eps_obs(jt[:k + 1], jm[:k + 1]) for k in range(len(df))]
+    df["running_max_true"] = np.maximum.accumulate(jt)
+    df["drawdown"] = df.running_max_true - jt
+    return df

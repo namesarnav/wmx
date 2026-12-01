@@ -1,0 +1,7 @@
+# C5 optional ablations: ensemble size and deterministic mean prediction (NOT capacity scaling).
+base: configs/hopper/base.yaml
+results_dir: results/runs
+n_seeds: 3
+grid:
+  members: [1, 3, 5, 10]
+  sample: [ts1, mean]

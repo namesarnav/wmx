@@ -1,0 +1,7 @@
+# Pilot: 2 N x 2 P x 2 seeds, one horizon. Size the C1-C5 grids from its measured runtime (run.json).
+base: configs/hopper/base.yaml
+results_dir: results/runs
+n_seeds: 2
+grid:
+  N: [30000, 300000]
+  P: [30000, 300000]

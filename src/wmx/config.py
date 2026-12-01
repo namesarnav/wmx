@@ -289,29 +289,34 @@ class SokobanWMConfig:
 
 
 @dataclass(frozen=True)
-class PendulumWMConfig:
-    """Presentation Setting C pilot: Pendulum, probabilistic MLP ensemble, SAC only on synthetic transitions
-    (src/wmx/train/pendulum_wm.py; docs/RESEARCH_DECISIONS.md 'Pendulum')."""
-    task: str                     # "pendulum_wm"
+class ContinuousWMConfig:
+    """Setting C: Pendulum / Hopper / HalfCheetah, probabilistic MLP ensemble, SAC only on synthetic transitions
+    (src/wmx/train/continuous_wm.py; docs/RESEARCH_DECISIONS.md 'Setting C')."""
+    task: str                     # "continuous_wm"
     exp: str
-    seed: int
+    seed: int                     # replicate: spawns data / val / model / opt seeds (nested data across N per seed)
     held_out: bool
     device: str
-    env_id: str                   # Pendulum-v1
-    episode_length: int           # T_eval (and data episode length)
-    behavior: str                 # uniform (fixed for every N)
-    N: int
+    env_id: str                   # Pendulum-v1 | Hopper-v5 | HalfCheetah-v5
+    env_kwargs: dict              # passed to gym.make
+    episode_length: int           # T_eval (and data episode time limit)
+    behavior: str                 # uniform | policy (fixed for every N)
+    behavior_policy: str | None   # policy: a saved SAC actor (results/baselines/sac_mujoco/<run>/policy.pt)
+    behavior_eps: float           # policy: uniform-random action with this probability per step (mixture)
+    N: int                        # training transitions: the first N of one stream of N_max (nested)
     N_max: int
-    val_N: int
+    val_N: int                    # independent validation stream
     data_cache_dir: str
     P: int                        # target parameters PER MEMBER (exact count logged); ensemble size fixed
-    members: int
+    members: int                  # ensemble size (varied only in the ensemble-size ablation)
     layers: int
-    wm_steps: int
+    wm_steps: int                 # fixed gradient-step budget for every N and P
     wm_batch: int
     wm_lr: float
     model_cache_dir: str
-    reward_model: str             # known (Pendulum's reward function of (s, a)) | learned (ensemble reward output)
+    reward_model: str             # known (Pendulum's reward function) | learned (ensemble reward output)
+    term_model: str               # none (env never terminates) | learned (continuation head)
+    sample: str                   # ts1 (random member + Gaussian noise) | mean (deterministic ensemble mean: ablation)
     pi0_N: int
     hidden: int
     bc_steps: int
@@ -331,17 +336,23 @@ class PendulumWMConfig:
     eval_seed: int
 
     def __post_init__(self) -> None:
-        _check({"task must be 'pendulum_wm'": self.task == "pendulum_wm",
-                "behavior uniform, reward_model known/learned": self.behavior == "uniform"
-                and self.reward_model in ("known", "learned"),
-                "N, pi0_N <= N_max": self.N <= self.N_max and self.pi0_N <= self.N_max,
+        _check({"task must be 'continuous_wm'": self.task == "continuous_wm",
+                "behavior uniform | policy (with behavior_policy)": self.behavior == "uniform" or (
+                    self.behavior == "policy" and self.behavior_policy is not None),
+                "reward_model known (Pendulum only) | learned": self.reward_model == "learned" or (
+                    self.reward_model == "known" and self.env_id.startswith("Pendulum")),
+                "term_model none | learned, sample ts1 | mean": self.term_model in ("none", "learned")
+                and self.sample in ("ts1", "mean"),
+                "N, pi0_N <= N_max, 0 <= behavior_eps <= 1": self.N <= self.N_max and self.pi0_N <= self.N_max
+                and 0 <= self.behavior_eps <= 1,
+                "0 < gamma < 1": 0 < self.gamma < 1,
                 "positive sizes": min(self.N, self.P, self.members, self.layers, self.H, self.iters, self.every,
-                                      self.n_eval) > 0})
+                                      self.n_eval, self.episode_length) > 0})
 
 
 CONFIGS = {"frozenlake": FrozenLakeConfig, "crafter": CrafterConfig, "sac": SACConfig, "tabular": TabularConfig,
-           "sokoban_wm": SokobanWMConfig, "pendulum_wm": PendulumWMConfig}
-Config = FrozenLakeConfig | CrafterConfig | SACConfig | TabularConfig | SokobanWMConfig | PendulumWMConfig
+           "sokoban_wm": SokobanWMConfig, "continuous_wm": ContinuousWMConfig}
+Config = FrozenLakeConfig | CrafterConfig | SACConfig | TabularConfig | SokobanWMConfig | ContinuousWMConfig
 
 
 def make_config(d: dict) -> Config:

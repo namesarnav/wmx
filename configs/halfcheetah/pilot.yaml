@@ -1,0 +1,7 @@
+# Optional: HalfCheetah-v5 (no termination). Same protocol as Hopper; needs its SAC behaviour policy.
+base: configs/hopper/base.yaml
+results_dir: results/runs
+n_seeds: 2
+set: {env_id: HalfCheetah-v5, term_model: none, behavior_policy: results/baselines/sac_mujoco/env_id=HalfCheetah-v5_seed=0/policy.pt}
+grid:
+  N: [30000, 300000]

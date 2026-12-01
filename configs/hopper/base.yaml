@@ -1,0 +1,45 @@
+# Setting C primary environment: Hopper-v5 (needs the mujoco extra). Every value PROVISIONAL
+# (docs/RESEARCH_DECISIONS.md "Setting C"). The behaviour policy is a true-simulator SAC actor
+# (scripts/run/continuous.sh sac) mixed with uniform actions; it is the same for every N.
+task: continuous_wm
+exp: base
+seed: 0
+held_out: false
+device: auto
+env_id: Hopper-v5
+env_kwargs: {}
+episode_length: 1000
+behavior: policy
+behavior_policy: results/baselines/sac_mujoco/env_id=Hopper-v5_seed=0/policy.pt
+behavior_eps: 0.3
+N: 100000
+N_max: 1000000            # >= every N of every sweep (prefixes of one stream per seed)
+val_N: 20000
+data_cache_dir: data/continuous
+P: 100000                 # per member (exact count logged)
+members: 5                # fixed except in ensemble.yaml
+layers: 4
+wm_steps: 100000          # fixed budget for every N and P (epochs logged)
+wm_batch: 256
+wm_lr: 1.0e-3
+model_cache_dir: results/models/continuous
+reward_model: learned
+term_model: learned
+sample: ts1
+pi0_N: 100000
+hidden: 256
+bc_steps: 20000
+bc_lr: 1.0e-3
+H: 5
+rollouts_per_iter: 1000
+iters: 1000               # C3: progressive SAC; checkpoints every `every` iterations
+updates_per_iter: 250
+buffer: 1000000
+batch: 256
+lr: 3.0e-4
+gamma: 0.99
+tau: 0.005
+alpha: null
+every: 20
+n_eval: 16
+eval_seed: 777
