@@ -109,7 +109,7 @@ evidence · confounds.
 ## 8. Known limitations
 - Nothing has been executed; runtimes, feasibility and every numerical result are unknown.
 - Neural evaluations are Monte Carlo (finite episodes); ε*obs is a maximum over noisy checkpoints and biased upward
-  (`eps_obs_lo` is the conservative bootstrap estimate).
+  (`eps_obs_p5` is the conservative bootstrap estimate).
 - Fixed training budgets confound capacity with under-training at large P.
 - Crafter data is not from a single fixed behaviour policy (see §5, Setting D).
 - Pilot grids are small: joint and interaction forms will often be refused as under-identified.

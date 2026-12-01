@@ -23,7 +23,7 @@ Update this file by hand when you freeze results (Dec 9).
 2. Experiment 0 saved no policies, so its trajectory-KL check regenerates 6 runs in memory (deterministic seeds).
 3. Experiment 0 is finite-horizon (γ = 1, H = 100): discounted bounds do not apply to it.
 4. Sokoban evaluation uses 256 fixed levels and stochastic policies: J estimates carry Monte Carlo error. ε*obs is a
-   maximum over noisy checkpoints, so it is biased upward; `eps_obs_lo` (paired level bootstrap, 5th percentile)
+   maximum over noisy checkpoints, so it is biased upward; `eps_obs_p5` (paired level bootstrap, 5th percentile)
    is the conservative estimate.
 5. Sokoban model capacity scales width only at a fixed training budget; P = 1M models may be under-trained at that
    budget (epochs and validation losses are logged; report this beside any capacity effect).
