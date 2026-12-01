@@ -59,17 +59,20 @@ def cluster_ci(runs: pd.DataFrame, keys: list[str], cols: list[str], cluster: st
                n_boot: int) -> pd.DataFrame:
     """Mean and 95% percentile bootstrap CI per group, resampling whole clusters (e.g. data seeds) with the SAME
     resample for every group, so dependence across groups (nested datasets, paired seeds) is preserved."""
-    out = None
+    out, groups = None, runs.groupby(keys).size().index
     for c in cols:
-        tab = runs.pivot_table(index=keys, columns=cluster, values=c, aggfunc="mean")
-        v = tab.to_numpy(float)
-        idx = rng.integers(v.shape[1], size=(n_boot, v.shape[1]))
+        tab = runs.pivot_table(index=keys, columns=cluster, values=c, aggfunc="mean").reindex(groups)
+        v = tab.to_numpy(float)                                   # all-NaN column: (G, 0), reported as NaN
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            boot = np.nanmean(v[:, idx], -1)                      # (G, n_boot)
-            lo, hi = np.nanpercentile(boot, [2.5, 97.5], 1)
-        t = pd.DataFrame({c: np.nanmean(v, 1) if v.size else np.nan, f"{c}_lo": lo, f"{c}_hi": hi,
-                          f"{c}_n": np.isfinite(v).sum(1)}, index=tab.index)
+            if v.shape[1] == 0:
+                m = lo = hi = np.full(len(v), np.nan)
+            else:
+                idx = rng.integers(v.shape[1], size=(n_boot, v.shape[1]))
+                boot = np.nanmean(v[:, idx], -1)                  # (G, n_boot)
+                lo, hi = np.nanpercentile(boot, [2.5, 97.5], 1)
+                m = np.nanmean(v, 1)
+        t = pd.DataFrame({c: m, f"{c}_lo": lo, f"{c}_hi": hi, f"{c}_n": np.isfinite(v).sum(1)}, index=tab.index)
         out = t if out is None else out.join(t, how="outer")
     return out.reset_index()
 
