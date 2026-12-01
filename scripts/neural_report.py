@@ -157,7 +157,8 @@ def errors(sweeps: list[str], n_levels: int = 64):
             for dyn in ("true", "model"):                                 # whose occupancy the boards come from
                 xs, acts, lv = [], [], []
                 for b0 in levels:
-                    env, b = SokobanEnv(cfg.episode_length), b0
+                    env = SokobanEnv(cfg.episode_length)
+                    b = env.reset(b0)
                     x = torch.as_tensor(to_grid(b0), device=dev)[None]
                     for _ in range(cfg.episode_length):
                         a = actor(enc(x)).sample()
